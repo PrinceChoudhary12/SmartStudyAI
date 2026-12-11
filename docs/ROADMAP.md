@@ -13,14 +13,11 @@
 - v9.0.0 — Friends, groups, and multiplayer
 - v10.0.0 — Admin, security, and production
 
-## Current status
+## Milestone status
 
-- Last verified milestone: v5.0.0
-- Current branch: `feature/v6-brain-gym`
-- Branch base: v5.0.0 release commit `3e3c720046446e77181422108034b85f64e2f2e7`
-- Current state: v6.0.0 implementation and verification in progress
-- GitHub push status: v6 feature branch not yet pushed
-- Release tag status: v5.0.0 exists; v6.0.0 not created
+- v6.0.0 was developed on `feature/v6-brain-gym` from the v5.0.0 release commit `3e3c720046446e77181422108034b85f64e2f2e7`.
+- The v6 implementation and local release checks are recorded in [Project Status](PROJECT_STATUS.md).
+- GitHub records the integration and publication status. [V6 pull request](https://github.com/PrinceChoudhary12/SmartStudyAI/pull/1) · [Release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases)
 
 ## Implemented and verified
 
@@ -55,10 +52,6 @@
 - Regression tests added for malformed answers, invalid IDs, and empty quiz attempts
 - Verification status: lint, typecheck, build, API tests, and Prisma checks passed before release
 
-## Remaining v6 tasks
+## Publication and next milestone
 
-- local release gates passed. Verify the pull request and integrated main branch through GitHub Actions
-- review the complete diff and secret scan
-- commit and push the verified feature branch
-- safely integrate into `main`, rerun final checks, and create/push the annotated `v6.0.0` tag only after success
-- v7.0.0 and later remain unstarted
+The v6 release requires passing CI on the pull request and on integrated `main` before creating the annotated tag. V7 gamification and analytics follows v6 publication.

@@ -2,7 +2,7 @@
 
 December 11, 2026
 
-The active milestone is **v6.0.0 Brain Gym**, with academic onboarding and planner work in the same checkout. The next release gate is v6 acceptance. V7 gamification should start after that gate passes.
+This report covers **v6.0.0 Brain Gym**, academic onboarding and planner work. GitHub records the final CI and publication results. [V6 pull request](https://github.com/PrinceChoudhary12/SmartStudyAI/pull/1) · [Release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases)
 
 ## Phase Zero baseline
 
@@ -120,5 +120,5 @@ All **three** Chrome browser scenarios passed. They cover actual game completion
 - [x] Add Attention Scan, academic changes and additive migrations.
 - [x] Review and remediate the registry findings.
 - [x] Finish final local browser and accessibility gates.
-- [ ] Review staged changes, push the feature branch and verify GitHub CI.
-- [ ] Integrate into main. Verify the integrated release candidate before tagging.
+- [x] Review the staged changes and push the feature branch.
+- GitHub records the pull request checks, integration and tagged release.

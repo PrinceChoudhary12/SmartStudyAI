@@ -4,7 +4,7 @@ SmartStudy AI is a full-stack learning platform for student organization, study 
 
 ## Current status
 
-v5.0.0 has been verified, merged into `main`, and released on GitHub as the annotated tag `v5.0.0`. v6.0.0 Brain Gym development is in progress on `feature/v6-brain-gym`; it is not yet released.
+This version of the source contains the v6.0.0 Brain Gym milestone. GitHub releases and annotated tags record the published versions. [Release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases)
 
 ### Verified completion
 
@@ -14,15 +14,16 @@ v5.0.0 has been verified, merged into `main`, and released on GitHub as the anno
 - v4.0.0 study management: subjects, chapters, notes, study sessions, mood tracking
 - v5.0.0 quiz and flashcard engine: quiz CRUD, scoring, flashcard review, spaced-repeat progress tracking, and ownership protections
 
-### v6.0.0 in progress
+### v6.0.0 Brain Gym
 
 - Memory Match with easy, medium, and hard boards
 - deterministic Number Sequence puzzles with server-checked answer traces
 - Reaction Test with early-click and invalid-timing handling
-- authenticated, private result history and personal-best scores
+- Attention Scan with eight visual code-matching rounds and server-checked scoring
+- authenticated, private result history and all-time personal-best scores
 - additive Prisma migration for persisted results
 
-The server recalculates scores and verifies memory/puzzle traces. Reaction timing and elapsed durations originate in the browser and cannot be proven cheat-proof by the server; results are game measurements, not clinical assessments. v6 remains in progress until all checks pass, the branch is pushed, and integration/release are verified.
+The server recalculates scores from Memory Match, Number Sequence and Attention Scan submissions. Reaction timing and elapsed duration are browser measurements.
 
 ### v5.0.0 release details
 
@@ -158,4 +159,4 @@ For integration and browser verification, use an isolated database whose name en
 - keep the current feature branch for the active milestone
 - do not merge into `main` until the branch has passed validation
 - do not create tags or releases until checks and integration are verified
-- v6.0.0 remains in progress; v7 work must wait for v6 verification, integration, and release
+- Start v7 gamification and analytics after v6 is published.
