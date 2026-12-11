@@ -73,19 +73,26 @@ test('signed-in routes fit four widths in both themes', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 900 });
   await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
   const menuToggle = page.locator('[aria-controls="workspace-sidebar"]');
+  const firstNavigationItem = page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('button')
+    .first();
   await menuToggle.focus();
-  await page.keyboard.press('Enter');
-  await expect(menuToggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(
-    page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button').first(),
-  ).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(menuToggle).toBeFocused();
-  await page.keyboard.press('Space');
-  await expect(
-    page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button').first(),
-  ).toBeFocused();
-  await page.keyboard.press('Escape');
+  for (const activation of ['Enter', 'Space']) {
+    await page.keyboard.press(activation);
+    await expect(menuToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(firstNavigationItem).toBeVisible();
+    await expect(menuToggle).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(firstNavigationItem).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(menuToggle).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(firstNavigationItem).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menuToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(menuToggle).toBeFocused();
+  }
 
   const routes = [
     '/',
