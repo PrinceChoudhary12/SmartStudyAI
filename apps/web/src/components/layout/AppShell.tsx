@@ -42,32 +42,50 @@ export function AppShell({
         </div>
 
         <nav aria-label="Main navigation">
-          <ul className="nav-list">
-            {navItems.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  className={`nav-item ${activePage === item.id ? 'active' : ''}`}
-                  onClick={() => onNavigate(item.id)}
-                  aria-current={activePage === item.id ? 'page' : undefined}
-                >
-                  <span className="nav-bullet" aria-hidden="true" />
-                  <span>
-                    <strong>{item.label}</strong>
-                    <small>{item.description}</small>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {(['Learn', 'Organize', 'Practice', 'Account'] as const).map((group) => {
+            const items = navItems.filter((item) => item.group === group);
+            if (items.length === 0) return null;
+            return (
+              <section className="nav-group" key={group} aria-label={group}>
+                <h3>{group}</h3>
+                <ul className="nav-list">
+                  {items.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className={`nav-item ${activePage === item.id ? 'active' : ''}`}
+                        onClick={() => onNavigate(item.id)}
+                        aria-current={activePage === item.id ? 'page' : undefined}
+                      >
+                        <span className={`nav-glyph nav-glyph-${item.id}`} aria-hidden="true" />
+                        <span>
+                          <strong>{item.label}</strong>
+                          <small>{item.description}</small>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
         </nav>
       </aside>
+
+      {mobileOpen ? (
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          aria-label="Close navigation"
+          onClick={() => onMobileOpenChange(false)}
+        />
+      ) : null}
 
       <div className="workspace">
         <header className="topbar" aria-label="Top navigation">
           <div className="topbar-left">
             <IconButton
-              label="Open navigation"
+              label={mobileOpen ? 'Close navigation' : 'Open navigation'}
               className="mobile-menu-button"
               onClick={() => onMobileOpenChange(!mobileOpen)}
               aria-expanded={mobileOpen}

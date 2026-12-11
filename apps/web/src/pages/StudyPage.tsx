@@ -45,38 +45,34 @@ export function StudyPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [sessions, setSessions] = useState<StudySession[]>([]);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [savingSession, setSavingSession] = useState(false);
+  const [sessionError, setSessionError] = useState('');
 
   useEffect(() => {
-    const loadSubjects = async () => {
+    let active = true;
+    const loadStudyData = async () => {
       try {
-        const response = await fetch(`${API_BASE_URL}/subjects`, { credentials: 'include' });
-        if (!response.ok) return;
-        const payload = (await response.json()) as { data?: Subject[] };
-        setSubjects(payload.data ?? []);
-      } catch {
-        // ignore fetch errors for placeholder study timer
+        const [subjectResponse, sessionResponse] = await Promise.all([
+          fetch(`${API_BASE_URL}/subjects`, { credentials: 'include' }),
+          fetch(`${API_BASE_URL}/study-sessions`, { credentials: 'include' }),
+        ]);
+        if (!subjectResponse.ok || !sessionResponse.ok) throw new Error('Study data could not be loaded.');
+        const [subjectPayload, sessionPayload] = await Promise.all([subjectResponse.json(), sessionResponse.json()]) as [{ data?: Subject[] }, { data?: StudySession[] }];
+        if (active) { setSubjects(subjectPayload.data ?? []); setSessions(sessionPayload.data ?? []); }
+      } catch (requestError) {
+        if (active) setSessionError(requestError instanceof Error ? requestError.message : 'Study data could not be loaded.');
+      } finally {
+        if (active) setSessionsLoading(false);
       }
     };
-
-    void loadSubjects();
-  }, []);
-
-  useEffect(() => {
-    const loadSessions = async () => {
-      try {
-        const response = await fetch(`${API_BASE_URL}/study-sessions`, { credentials: 'include' });
-        if (!response.ok) return;
-        const payload = (await response.json()) as { data?: StudySession[] };
-        setSessions(payload.data ?? []);
-      } catch {
-        // ignore fetch errors for placeholder study timer
-      }
-    };
-
-    void loadSessions();
+    void loadStudyData();
+    return () => { active = false; };
   }, []);
 
   const saveCompletedSession = useCallback(async () => {
+    setSavingSession(true);
+    setSessionError('');
     try {
       const payload = {
         subjectId: selectedSubjectId || undefined,
@@ -94,7 +90,7 @@ export function StudyPage() {
         body: JSON.stringify(payload),
       });
 
-      if (!response.ok) return;
+      if (!response.ok) throw new Error('Completed session could not be saved.');
 
       const data = (await response.json()) as { data?: StudySession };
       setLastSavedAt(data.data?.createdAt ?? new Date().toISOString());
@@ -103,8 +99,10 @@ export function StudyPage() {
         const result = (await refreshed.json()) as { data?: StudySession[] };
         setSessions(result.data ?? []);
       }
-    } catch {
-      // ignore network errors; UI still keeps local timer state
+    } catch (requestError) {
+      setSessionError(requestError instanceof Error ? requestError.message : 'Completed session could not be saved.');
+    } finally {
+      setSavingSession(false);
     }
   }, [mode, selectedSubjectId]);
 
@@ -156,21 +154,14 @@ export function StudyPage() {
   };
 
   return (
-    <div className="page-stack">
-      <section className="welcome-panel">
-        <div>
-          <p className="eyebrow accent">Focus routine</p>
-          <h2>Study timer</h2>
-          <p>
-            Real countdown logic for focus and recovery blocks with authenticated session tracking.
-          </p>
-        </div>
-      </section>
+    <div className="page-stack product-page">
+      <header className="page-heading"><div><p className="eyebrow accent">Learn</p><h2>Study timer</h2><p>Focus and recovery blocks saved to your study history.</p></div></header>
+      {sessionError ? <p className="inline-error" role="alert">{sessionError}</p> : null}
 
       <div className="content-grid">
         <Card title="Timer">
-          <div style={{ display: 'grid', gap: 12 }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="study-timer-controls">
+            <div className="study-mode-tabs" role="group" aria-label="Timer mode">
               {(['focus', 'short_break', 'long_break'] as SessionType[]).map((item) => (
                 <Button
                   key={item}
@@ -187,12 +178,12 @@ export function StudyPage() {
               ))}
             </div>
 
-            <div style={{ fontSize: '3rem', fontWeight: 700, textAlign: 'center' }}>
+            <div className="timer-display" aria-live="off">
               {formatSeconds(remainingSeconds)}
             </div>
 
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <Button type="button" onClick={toggleRunning}>
+            <div className="timer-actions">
+              <Button type="button" onClick={toggleRunning} disabled={savingSession}>
                 {isRunning ? 'Pause' : 'Start'}
               </Button>
               <Button type="button" variant="secondary" onClick={resetTimer}>
@@ -200,7 +191,7 @@ export function StudyPage() {
               </Button>
             </div>
 
-            <p style={{ margin: 0, color: 'var(--text-muted)' }}>
+            <p className="inline-state">
               Current mode: <strong>{modeLabel}</strong>
             </p>
 
@@ -227,7 +218,8 @@ export function StudyPage() {
 
         <Card title="Recent sessions">
           <ul className="list-panel" style={{ paddingLeft: 0 }}>
-            {sessions.length === 0 ? <p>No sessions saved yet.</p> : null}
+            {sessionsLoading ? <li><p>Loading study history…</p></li> : null}
+            {!sessionsLoading && sessions.length === 0 ? <li><p>No sessions saved yet.</p></li> : null}
             {sessions.slice(0, 5).map((session) => (
               <li key={session.id}>
                 <div>

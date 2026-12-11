@@ -21,6 +21,9 @@ import { BrainGymPage } from '../pages/BrainGymPage';
 import { MoodPage } from '../pages/MoodPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { StudyPage } from '../pages/StudyPage';
+import { OnboardingPage } from '../pages/OnboardingPage';
+import { ProfilePage } from '../pages/ProfilePage';
+import { AIStudyAssistantPage } from '../pages/AIStudyAssistantPage';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 
@@ -29,6 +32,7 @@ export type NavItem = {
   label: string;
   description: string;
   path: string;
+  group: 'Learn' | 'Organize' | 'Practice' | 'Account';
 };
 
 export type AuthUser = {
@@ -37,52 +41,68 @@ export type AuthUser = {
   email: string;
   createdAt: string;
   updatedAt: string;
+  onboardingComplete: boolean;
 };
 
 const navItems: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', description: 'Overview and quick actions', path: '/' },
+  { id: 'dashboard', label: 'Dashboard', description: 'Your study overview', path: '/', group: 'Learn' },
   {
     id: 'subjects',
     label: 'Subjects',
     description: 'Course structure and focus areas',
     path: '/subjects',
+    group: 'Learn',
   },
   {
     id: 'study',
     label: 'Study Timer',
     description: 'Pomodoro and focus sessions',
     path: '/study',
+    group: 'Learn',
+  },
+  {
+    id: 'assistant',
+    label: 'Study Assistant',
+    description: 'Contextual study help',
+    path: '/assistant',
+    group: 'Learn',
   },
   {
     id: 'planner',
     label: 'Study Planner',
     description: 'Organize sessions and timelines',
     path: '/planner',
+    group: 'Organize',
   },
   {
     id: 'mood',
     label: 'Mood',
     description: 'Check-ins and motivation',
     path: '/mood',
+    group: 'Organize',
   },
-  { id: 'quizzes', label: 'Quizzes', description: 'Practice and assessments', path: '/quizzes' },
+  { id: 'quizzes', label: 'Quizzes', description: 'Practice and assessments', path: '/quizzes', group: 'Practice' },
   {
     id: 'flashcards',
     label: 'Flashcards',
     description: 'Spaced repetition review',
     path: '/flashcards',
+    group: 'Practice',
   },
   {
     id: 'brain-gym',
     label: 'Brain Gym',
     description: 'Warm-up exercises and focus drills',
     path: '/brain-gym',
+    group: 'Practice',
   },
+  { id: 'profile', label: 'Profile', description: 'Course and personal details', path: '/profile', group: 'Account' },
   {
     id: 'settings',
     label: 'Settings',
     description: 'Display and UI preferences',
     path: '/settings',
+    group: 'Account',
   },
 ];
 
@@ -100,16 +120,35 @@ function NotFoundPage() {
   );
 }
 
-function ProtectedLayout({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
+function ProtectedLayout({
+  user,
+  onLogout,
+  onProfileUpdated,
+}: {
+  user: AuthUser;
+  onLogout: () => void;
+  onProfileUpdated: () => Promise<void>;
+}) {
   const location = useLocation();
   const navigate = useNavigate();
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    window.localStorage.getItem('smartstudy-theme') === 'dark' ? 'dark' : 'light',
+  );
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const currentPage = useMemo(() => {
     const normalizedPath = location.pathname === '/' ? '/' : location.pathname.replace(/\/$/, '');
     return navItems.find((item) => item.path === normalizedPath) ?? navItems[0];
   }, [location.pathname]);
+
+  const updateTheme = (nextTheme: 'light' | 'dark') => {
+    window.localStorage.setItem('smartstudy-theme', nextTheme);
+    setTheme(nextTheme);
+  };
+
+  if (!user.onboardingComplete && location.pathname !== '/setup') {
+    return <Navigate to="/setup" replace />;
+  }
 
   return (
     <AppShell
@@ -124,7 +163,7 @@ function ProtectedLayout({ user, onLogout }: { user: AuthUser; onLogout: () => v
       }}
       currentPage={currentPage}
       theme={theme}
-      onToggleTheme={() => setTheme((current) => (current === 'light' ? 'dark' : 'light'))}
+      onToggleTheme={() => updateTheme(theme === 'light' ? 'dark' : 'light')}
       onLogout={onLogout}
       mobileOpen={mobileOpen}
       onMobileOpenChange={setMobileOpen}
@@ -132,9 +171,14 @@ function ProtectedLayout({ user, onLogout }: { user: AuthUser; onLogout: () => v
     >
       <Routes>
         <Route
+          path="/setup"
+          element={<OnboardingPage onLogout={onLogout} onComplete={onProfileUpdated} />}
+        />
+        <Route
           path="/"
           element={
             <DashboardPage
+              userName={user.name.split(' ')[0] || user.name}
               onNavigate={(pageId) =>
                 navigate(navItems.find((item) => item.id === pageId)?.path ?? '/')
               }
@@ -142,13 +186,15 @@ function ProtectedLayout({ user, onLogout }: { user: AuthUser; onLogout: () => v
           }
         />
         <Route path="/subjects" element={<SubjectsPage />} />
+        <Route path="/profile" element={<ProfilePage user={user} onProfileUpdated={onProfileUpdated} />} />
         <Route path="/study" element={<StudyPage />} />
         <Route path="/planner" element={<PlannerPage />} />
         <Route path="/mood" element={<MoodPage />} />
         <Route path="/quizzes" element={<QuizzesPage />} />
         <Route path="/flashcards" element={<FlashcardsPage />} />
-        <Route path="/brain-gym" element={<BrainGymPage />} />
-        <Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={setTheme} />} />
+        <Route path="/brain-gym" element={<BrainGymPage onNavigate={() => navigate('/')} />} />
+        <Route path="/assistant" element={<AIStudyAssistantPage />} />
+        <Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={updateTheme} />} />
         <Route path="/404" element={<NotFoundPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
@@ -178,6 +224,7 @@ function AppRoutes() {
       };
 
       setUser(payload.success && payload.data ? payload.data : null);
+      return payload.success && payload.data ? payload.data : null;
     } catch {
       setUser(null);
     } finally {
@@ -227,9 +274,9 @@ function AppRoutes() {
         path="/login"
         element={
           user ? (
-            <Navigate to="/" replace />
+            <Navigate to={user.onboardingComplete ? '/' : '/setup'} replace />
           ) : (
-            <LoginPage onAuthenticated={() => void fetchCurrentUser()} />
+            <LoginPage onAuthenticated={async () => { await fetchCurrentUser(); }} />
           )
         }
       />
@@ -237,9 +284,9 @@ function AppRoutes() {
         path="/register"
         element={
           user ? (
-            <Navigate to="/" replace />
+            <Navigate to={user.onboardingComplete ? '/' : '/setup'} replace />
           ) : (
-            <RegisterPage onAuthenticated={() => void fetchCurrentUser()} />
+            <RegisterPage onAuthenticated={async () => { await fetchCurrentUser(); }} />
           )
         }
       />
@@ -247,7 +294,7 @@ function AppRoutes() {
         path="/*"
         element={
           user ? (
-            <ProtectedLayout user={user} onLogout={handleLogout} />
+            <ProtectedLayout user={user} onLogout={handleLogout} onProfileUpdated={async () => { await fetchCurrentUser(); }} />
           ) : (
             <Navigate to="/login" replace />
           )

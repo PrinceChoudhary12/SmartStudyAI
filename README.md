@@ -4,7 +4,7 @@ SmartStudy AI is a full-stack learning platform for student organization, study 
 
 ## Current status
 
-v5.0.0 has been verified, merged into `main`, and is released on GitHub as an annotated tag named `v5.0.0`.
+v5.0.0 has been verified, merged into `main`, and released on GitHub as the annotated tag `v5.0.0`. v6.0.0 Brain Gym development is in progress on `feature/v6-brain-gym`; it is not yet released.
 
 ### Verified completion
 
@@ -14,6 +14,16 @@ v5.0.0 has been verified, merged into `main`, and is released on GitHub as an an
 - v4.0.0 study management: subjects, chapters, notes, study sessions, mood tracking
 - v5.0.0 quiz and flashcard engine: quiz CRUD, scoring, flashcard review, spaced-repeat progress tracking, and ownership protections
 
+### v6.0.0 in progress
+
+- Memory Match with easy, medium, and hard boards
+- deterministic Number Sequence puzzles with server-checked answer traces
+- Reaction Test with early-click and invalid-timing handling
+- authenticated, private result history and personal-best scores
+- additive Prisma migration for persisted results
+
+The server recalculates scores and verifies memory/puzzle traces. Reaction timing and elapsed durations originate in the browser and cannot be proven cheat-proof by the server; results are game measurements, not clinical assessments. v6 remains in progress until all checks pass, the branch is pushed, and integration/release are verified.
+
 ### v5.0.0 release details
 
 The release was validated with the project scripts and a live PostgreSQL instance before the merge into `main` and the tag creation.
@@ -22,8 +32,6 @@ The release was validated with the project scripts and a live PostgreSQL instanc
 - merged into: `main`
 - verified release commit: `HEAD` of `main` at the time of tagging
 - tag: `v5.0.0`
-
-## Local development
 
 ## Local development
 
@@ -42,7 +50,7 @@ pnpm install
 cp .env.example .env
 # set DATABASE_URL and AUTH_SECRET in your local environment before running Prisma
 pnpm --dir apps/api exec prisma generate
-pnpm --dir apps/api exec prisma migrate dev --name add_v5_quiz_flashcard_engine
+pnpm --dir apps/api exec prisma migrate dev
 pnpm dev
 ```
 
@@ -71,7 +79,7 @@ VITE_API_BASE_URL=http://localhost:5000/api
 ```bash
 pnpm --dir apps/api exec prisma validate
 pnpm --dir apps/api exec prisma generate
-pnpm --dir apps/api exec prisma migrate dev --name add_v5_quiz_flashcard_engine
+pnpm --dir apps/api exec prisma migrate dev
 pnpm --dir apps/api exec prisma migrate status
 ```
 
@@ -109,6 +117,12 @@ pnpm --dir apps/api exec prisma migrate status
 - `POST /api/flashcards/:id/review`
 - `GET /api/flashcards/:id/progress`
 
+### v6 Brain Gym
+
+- `GET /api/brain-gym/results?limit=20` — list up to 50 results for the authenticated user
+- `POST /api/brain-gym/results` — validate and persist a completed result; score and accuracy are calculated server-side
+- `GET /api/brain-gym/results/:id` — retrieve a result owned by the authenticated user
+
 ## Security notes
 
 - passwords are stored only as bcrypt hashes
@@ -116,6 +130,8 @@ pnpm --dir apps/api exec prisma migrate status
 - no auth token is stored in localStorage
 - quiz answers are scored server-side and correct answers are not exposed before or after submission via public quiz payloads
 - ownership checks protect quizzes, decks, cards, and attempts
+- Brain Gym result endpoints require authentication and scope reads to the current user
+- client-reported reaction and elapsed timing can be bounded but cannot be independently verified by the server
 
 ## Quality checks
 
@@ -136,4 +152,4 @@ pnpm --dir apps/api exec prisma migrate status
 - keep the current feature branch for the active milestone
 - do not merge into `main` until the branch has passed validation
 - do not create tags or releases until checks and integration are verified
-- v6 features remain blocked until v5 is verified and safely pushed
+- v6.0.0 remains in progress; v7 work must wait for v6 verification, integration, and release

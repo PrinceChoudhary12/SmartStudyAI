@@ -18,6 +18,10 @@ const loginSchema = z.object({
   password: z.string().min(8).max(128),
 });
 
+const updateProfileSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+}).strict();
+
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
 }
@@ -142,6 +146,11 @@ authRouter.post('/auth/logout', (_req, res) => {
 });
 
 authRouter.get('/auth/me', requireAuth, async (req, res) => {
+  const educationProfile = await prisma.educationProfile.findUnique({
+    where: { userId: req.user!.id },
+    select: { onboardingCompletedAt: true },
+  });
+
   return res.status(200).json({
     success: true,
     data: {
@@ -150,8 +159,28 @@ authRouter.get('/auth/me', requireAuth, async (req, res) => {
       email: req.user?.email,
       createdAt: req.user?.createdAt,
       updatedAt: req.user?.updatedAt,
+      onboardingComplete: educationProfile?.onboardingCompletedAt !== null &&
+        educationProfile?.onboardingCompletedAt !== undefined,
     },
   });
+});
+
+authRouter.patch('/auth/me', requireAuth, async (req, res) => {
+  const parsed = updateProfileSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please provide a valid display name.',
+      errors: parsed.error.flatten().fieldErrors,
+    });
+  }
+
+  const user = await prisma.user.update({
+    where: { id: req.user!.id },
+    data: { name: parsed.data.name },
+    select: { id: true, name: true, email: true, createdAt: true, updatedAt: true },
+  });
+  return res.status(200).json({ success: true, data: buildPublicUser(user), message: 'Profile updated.' });
 });
 
 export { authRouter };

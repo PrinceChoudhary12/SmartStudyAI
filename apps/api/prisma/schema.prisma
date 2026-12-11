@@ -19,7 +19,10 @@ model User {
   quizzes          Quiz[]
   quizAttempts     QuizAttempt[]
   flashcardDecks   FlashcardDeck[]
+  plannerTasks     PlannerTask[]
   flashcardProgress FlashcardProgress[]
+  brainGymResults  BrainGymResult[]
+  educationProfile EducationProfile?
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 }
@@ -51,6 +54,36 @@ enum FlashcardReviewStatus {
   mastered
 }
 
+enum BrainGymGameType {
+  memory_match
+  number_puzzle
+  reaction_test
+}
+
+enum BrainGymDifficulty {
+  easy
+  medium
+  hard
+}
+
+enum EducationLevel {
+  school
+  diploma
+  undergraduate
+  postgraduate
+  doctoral
+  professional
+  other
+}
+
+enum AcademicSystem {
+  grade
+  year
+  semester
+  term
+  custom
+}
+
 model Subject {
   id               String            @id @default(cuid())
   userId           String
@@ -63,6 +96,7 @@ model Subject {
   studySessions    StudySession[]
   quizzes          Quiz[]
   flashcardDecks   FlashcardDeck[]
+  plannerTasks     PlannerTask[]
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
@@ -242,4 +276,59 @@ model FlashcardProgress {
 
   @@unique([flashcardId, userId])
   @@index([userId, nextReviewAt])
+}
+
+model BrainGymResult {
+  id          String             @id @default(cuid())
+  userId      String
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gameType    BrainGymGameType
+  difficulty  BrainGymDifficulty
+  score       Int
+  accuracy    Int
+  durationMs  Int
+  moves       Int?
+  attempts    Int?
+  falseStarts Int                @default(0)
+  createdAt   DateTime           @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, gameType, score])
+}
+
+model EducationProfile {
+  id                    String         @id @default(cuid())
+  userId                String         @unique
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  educationLevel        EducationLevel
+  course                String         @db.VarChar(120)
+  specialization        String?        @db.VarChar(120)
+  institution           String?        @db.VarChar(200)
+  courseStartYear       Int?
+  currentYear           String?        @db.VarChar(40)
+  academicSystem        AcademicSystem
+  currentTerm           String?        @db.VarChar(60)
+  courseDurationYears   Float?
+  customAcademicDetails String?        @db.VarChar(120)
+  subjectNames          String[]       @default([])
+  onboardingCompletedAt DateTime?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+}
+
+model PlannerTask {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId   String?
+  subject     Subject?  @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  title       String    @db.VarChar(150)
+  description String?   @db.VarChar(1000)
+  dueAt       DateTime?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([userId, dueAt])
+  @@index([subjectId])
 }

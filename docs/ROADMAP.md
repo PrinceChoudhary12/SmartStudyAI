@@ -16,10 +16,11 @@
 ## Current status
 
 - Last verified milestone: v5.0.0
-- Current branch: `main`
-- Current state: v5.0.0 integrated and released
-- GitHub push status: main and tag pushed to the GitHub remote
-- Release tag status: `v5.0.0` created and pushed to the remote
+- Current branch: `feature/v6-brain-gym`
+- Branch base: v5.0.0 release commit `3e3c720046446e77181422108034b85f64e2f2e7`
+- Current state: v6.0.0 implementation and verification in progress
+- GitHub push status: v6 feature branch not yet pushed
+- Release tag status: v5.0.0 exists; v6.0.0 not created
 
 ## Implemented and verified
 
@@ -28,6 +29,17 @@
 - v3.0.0 auth and database foundation
 - v4.0.0 subjects, chapters, notes, sessions, and mood tracking
 - v5.0.0 quiz CRUD, grading, flashcard review, and ownership protections
+
+## v6.0.0 progress
+
+- Brain Gym dashboard includes difficulty selection, real best scores, and private recent-result history
+- Memory Match supports three board sizes, seeded shuffle, move traces, mismatch locking, timer, completion, and restart
+- Number Sequence uses deterministic seeded puzzles, unique answer options, miss tracking, and completion scoring
+- Reaction Test uses randomized waits, false-start detection, monotonic timing, five valid attempts, and restart
+- Authenticated result endpoints are implemented at `GET/POST /api/brain-gym/results` and `GET /api/brain-gym/results/:id`
+- Additive migration: `20261017061936_add_v6_brain_gym_results`
+- API recomputes scores and verifies memory/puzzle traces; client-reported timing remains bounded but cannot be independently authenticated
+- Unit and API regression coverage has been added; full verification, commit, push, integration, and release are pending
 
 ## v5.0.0 release summary
 
@@ -39,7 +51,10 @@
 - Regression tests added for malformed answers, invalid IDs, and empty quiz attempts
 - Verification status: lint, typecheck, build, API tests, and Prisma checks passed before release
 
-## Remaining tasks
+## Remaining v6 tasks
 
-- v6.0.0 remains blocked until a new work item begins under the proper versioning workflow
-- additional roadmap milestones remain unstarted and are not included in this release
+- finish full formatting, lint, typecheck, tests, builds, Prisma validation/generation/status, and diff checks
+- review the complete diff and secret scan
+- commit and push the verified feature branch
+- safely integrate into `main`, rerun final checks, and create/push the annotated `v6.0.0` tag only after success
+- v7.0.0 and later remain unstarted
