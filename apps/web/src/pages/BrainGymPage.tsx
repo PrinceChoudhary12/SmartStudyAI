@@ -656,7 +656,7 @@ function AttentionScan({
   };
 
   return (
-    <section className="gym-game-view" aria-labelledby="attention-title">
+    <section className="gym-game-view gym-attention-view" aria-labelledby="attention-title">
       <h2 id="attention-title" tabIndex={-1} ref={heading}>
         Attention Scan
       </h2>

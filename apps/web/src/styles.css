@@ -1865,6 +1865,10 @@ select:focus-visible {
   flex-direction: column;
   gap: 20px;
 }
+.gym-attention-view > h2,
+.gym-attention-view > p {
+  margin: 0;
+}
 .gym-game-topline h2 {
   margin: 3px 0 0;
 }
@@ -2279,14 +2283,8 @@ select:focus-visible {
     grid-template-columns: 1fr;
   }
 
-  .topbar-left,
-  .topbar-right {
+  .topbar-left {
     width: 100%;
-    justify-content: space-between;
-  }
-
-  .welcome-text {
-    display: none;
   }
 
   .quick-actions {

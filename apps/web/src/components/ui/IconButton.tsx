@@ -5,9 +5,15 @@ type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   label: string;
 };
 
-export function IconButton({ children, label, ...props }: IconButtonProps) {
+export function IconButton({ children, label, className, ...props }: IconButtonProps) {
   return (
-    <button type="button" aria-label={label} title={label} className="icon-button" {...props}>
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={className ? `icon-button ${className}` : 'icon-button'}
+      {...props}
+    >
       {children}
     </button>
   );
