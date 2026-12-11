@@ -72,13 +72,20 @@ test('signed-in routes fit four widths in both themes', async ({ page }) => {
   await onboard(page);
   await page.setViewportSize({ width: 375, height: 900 });
   await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
-  const menuToggle = page.getByRole('button', { name: 'Open navigation', exact: true });
-  await menuToggle.press('Enter');
+  const menuToggle = page.locator('[aria-controls="workspace-sidebar"]');
+  await menuToggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(menuToggle).toHaveAttribute('aria-expanded', 'true');
   await expect(
     page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button').first(),
   ).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menuToggle).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(
+    page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button').first(),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
 
   const routes = [
     '/',

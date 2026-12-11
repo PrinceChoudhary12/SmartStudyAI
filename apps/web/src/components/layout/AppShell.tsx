@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { NavItem } from '../../app/App';
 import { IconButton } from '../ui/IconButton';
 import { ThemeToggle } from '../ui/ThemeToggle';
@@ -32,16 +33,21 @@ export function AppShell({
 }: AppShellProps) {
   const sidebar = useRef<HTMLElement>(null);
   const navigationTrigger = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    if (!mobileOpen) return;
-    const focusFrame = requestAnimationFrame(() =>
-      sidebar.current?.querySelector('button')?.focus(),
-    );
-    return () => cancelAnimationFrame(focusFrame);
-  }, [mobileOpen]);
   const closeNavigation = () => {
     onMobileOpenChange(false);
-    navigationTrigger.current?.focus();
+    navigationTrigger.current?.focus({ preventScroll: true });
+  };
+
+  const toggleNavigation = (trigger: HTMLButtonElement) => {
+    if (mobileOpen) {
+      closeNavigation();
+      return;
+    }
+
+    navigationTrigger.current = trigger;
+    // The sidebar is hidden until React commits the open state.
+    flushSync(() => onMobileOpenChange(true));
+    sidebar.current?.querySelector('button')?.focus({ preventScroll: true });
   };
 
   const account = useRef<HTMLDetailsElement>(null);
@@ -120,9 +126,12 @@ export function AppShell({
             <IconButton
               label={mobileOpen ? 'Close navigation' : 'Open navigation'}
               className="mobile-menu-button"
-              onClick={(event) => {
-                navigationTrigger.current = event.currentTarget;
-                onMobileOpenChange(!mobileOpen);
+              onClick={(event) => toggleNavigation(event.currentTarget)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  if (!event.repeat) toggleNavigation(event.currentTarget);
+                }
               }}
               aria-controls="workspace-sidebar"
               aria-expanded={mobileOpen}
