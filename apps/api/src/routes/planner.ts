@@ -38,7 +38,9 @@ function publicTask(task: {
 
 async function ensureOwnsSubject(userId: string, subjectId?: string | null) {
   if (!subjectId) return true;
-  return Boolean(await prisma.subject.findFirst({ where: { id: subjectId, userId }, select: { id: true } }));
+  return Boolean(
+    await prisma.subject.findFirst({ where: { id: subjectId, userId }, select: { id: true } }),
+  );
 }
 
 plannerRouter.get('/planner/tasks', async (req, res) => {
@@ -98,7 +100,10 @@ plannerRouter.patch('/planner/tasks/:id', async (req, res) => {
     where: { id: req.params.id, userId: req.user!.id },
   });
   if (!existing) return res.status(404).json({ success: false, message: 'Task not found.' });
-  if (parsed.data.subjectId !== undefined && !(await ensureOwnsSubject(req.user!.id, parsed.data.subjectId))) {
+  if (
+    parsed.data.subjectId !== undefined &&
+    !(await ensureOwnsSubject(req.user!.id, parsed.data.subjectId))
+  ) {
     return res.status(404).json({ success: false, message: 'Subject not found.' });
   }
 
@@ -108,7 +113,9 @@ plannerRouter.patch('/planner/tasks/:id', async (req, res) => {
     data: {
       ...fields,
       ...(dueAt !== undefined ? { dueAt: dueAt ? new Date(dueAt) : null } : {}),
-      ...(completed !== undefined ? { completedAt: completed ? existing.completedAt ?? new Date() : null } : {}),
+      ...(completed !== undefined
+        ? { completedAt: completed ? (existing.completedAt ?? new Date()) : null }
+        : {}),
     },
   });
   return res.status(200).json({ success: true, message: 'Task updated.', data: publicTask(task) });

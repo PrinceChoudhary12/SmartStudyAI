@@ -18,9 +18,11 @@ const loginSchema = z.object({
   password: z.string().min(8).max(128),
 });
 
-const updateProfileSchema = z.object({
-  name: z.string().trim().min(2).max(100),
-}).strict();
+const updateProfileSchema = z
+  .object({
+    name: z.string().trim().min(2).max(100),
+  })
+  .strict();
 
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
@@ -159,7 +161,8 @@ authRouter.get('/auth/me', requireAuth, async (req, res) => {
       email: req.user?.email,
       createdAt: req.user?.createdAt,
       updatedAt: req.user?.updatedAt,
-      onboardingComplete: educationProfile?.onboardingCompletedAt !== null &&
+      onboardingComplete:
+        educationProfile?.onboardingCompletedAt !== null &&
         educationProfile?.onboardingCompletedAt !== undefined,
     },
   });
@@ -180,7 +183,9 @@ authRouter.patch('/auth/me', requireAuth, async (req, res) => {
     data: { name: parsed.data.name },
     select: { id: true, name: true, email: true, createdAt: true, updatedAt: true },
   });
-  return res.status(200).json({ success: true, data: buildPublicUser(user), message: 'Profile updated.' });
+  return res
+    .status(200)
+    .json({ success: true, data: buildPublicUser(user), message: 'Profile updated.' });
 });
 
 export { authRouter };

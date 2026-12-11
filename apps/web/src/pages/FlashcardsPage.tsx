@@ -1,8 +1,22 @@
 import { useEffect, useState } from 'react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
-type Deck = { id: string; title: string; description: string | null; cardCount: number; subjectId: string | null; updatedAt: string };
-type ReviewCard = { id: string; front: string; back: string; hint: string | null; reviewStatus: string; nextReviewAt: string | null };
+type Deck = {
+  id: string;
+  title: string;
+  description: string | null;
+  cardCount: number;
+  subjectId: string | null;
+  updatedAt: string;
+};
+type ReviewCard = {
+  id: string;
+  front: string;
+  back: string;
+  hint: string | null;
+  reviewStatus: string;
+  nextReviewAt: string | null;
+};
 type Subject = { id: string; name: string };
 
 export function FlashcardsPage() {
@@ -24,73 +38,379 @@ export function FlashcardsPage() {
   const [message, setMessage] = useState('');
 
   const load = async () => {
-    setLoading(true); setError('');
+    setLoading(true);
+    setError('');
     try {
       const [deckResponse, subjectResponse] = await Promise.all([
         fetch(`${API_BASE_URL}/flashcard-decks`, { credentials: 'include' }),
         fetch(`${API_BASE_URL}/subjects`, { credentials: 'include' }),
       ]);
-      if (!deckResponse.ok || !subjectResponse.ok) throw new Error('Flashcard data could not be loaded.');
-      const [deckPayload, subjectPayload] = await Promise.all([deckResponse.json(), subjectResponse.json()]) as [{ data?: Deck[] }, { data?: Subject[] }];
-      setDecks(deckPayload.data ?? []); setSubjects(subjectPayload.data ?? []);
-    } catch (requestError) { setError(requestError instanceof Error ? requestError.message : 'Flashcard data could not be loaded.'); }
-    finally { setLoading(false); }
+      if (!deckResponse.ok || !subjectResponse.ok)
+        throw new Error('Flashcard data could not be loaded.');
+      const [deckPayload, subjectPayload] = (await Promise.all([
+        deckResponse.json(),
+        subjectResponse.json(),
+      ])) as [{ data?: Deck[] }, { data?: Subject[] }];
+      setDecks(deckPayload.data ?? []);
+      setSubjects(subjectPayload.data ?? []);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'Flashcard data could not be loaded.',
+      );
+    } finally {
+      setLoading(false);
+    }
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    void load();
+  }, []);
 
   const openDeck = async (deck: Deck) => {
-    setError(''); setMessage(''); setActiveDeck(deck); setCardIndex(0); setRevealed(false);
+    setError('');
+    setMessage('');
+    setActiveDeck(deck);
+    setCardIndex(0);
+    setRevealed(false);
     try {
-      const response = await fetch(`${API_BASE_URL}/flashcard-decks/${deck.id}/review`, { credentials: 'include' });
-      const payload = (await response.json()) as { success?: boolean; data?: ReviewCard[]; message?: string };
-      if (!response.ok || !payload.success) throw new Error(payload.message ?? 'Review queue could not be loaded.');
+      const response = await fetch(`${API_BASE_URL}/flashcard-decks/${deck.id}/review`, {
+        credentials: 'include',
+      });
+      const payload = (await response.json()) as {
+        success?: boolean;
+        data?: ReviewCard[];
+        message?: string;
+      };
+      if (!response.ok || !payload.success)
+        throw new Error(payload.message ?? 'Review queue could not be loaded.');
       setQueue(payload.data ?? []);
-    } catch (requestError) { setError(requestError instanceof Error ? requestError.message : 'Review queue could not be loaded.'); }
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error ? requestError.message : 'Review queue could not be loaded.',
+      );
+    }
   };
 
   const createDeck = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); setSaving(true); setError('');
+    event.preventDefault();
+    setSaving(true);
+    setError('');
     try {
-      const response = await fetch(`${API_BASE_URL}/flashcard-decks`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, description: description || undefined, subjectId: subjectId || undefined, cards: [{ front, back }] }) });
+      const response = await fetch(`${API_BASE_URL}/flashcard-decks`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          description: description || undefined,
+          subjectId: subjectId || undefined,
+          cards: [{ front, back }],
+        }),
+      });
       const payload = (await response.json()) as { success?: boolean; message?: string };
-      if (!response.ok || !payload.success) throw new Error(payload.message ?? 'Deck could not be created.');
-      setTitle(''); setDescription(''); setSubjectId(''); setFront(''); setBack(''); setShowCreate(false); await load();
-    } catch (requestError) { setError(requestError instanceof Error ? requestError.message : 'Deck could not be created.'); }
-    finally { setSaving(false); }
+      if (!response.ok || !payload.success)
+        throw new Error(payload.message ?? 'Deck could not be created.');
+      setTitle('');
+      setDescription('');
+      setSubjectId('');
+      setFront('');
+      setBack('');
+      setShowCreate(false);
+      await load();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Deck could not be created.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const rateCard = async (rating: 'again' | 'hard' | 'good') => {
     const card = queue[cardIndex];
     if (!card || !revealed) return;
-    setSaving(true); setError('');
+    setSaving(true);
+    setError('');
     try {
-      const response = await fetch(`${API_BASE_URL}/flashcards/${card.id}/review`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ result: rating }) });
+      const response = await fetch(`${API_BASE_URL}/flashcards/${card.id}/review`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ result: rating }),
+      });
       const payload = (await response.json()) as { success?: boolean; message?: string };
-      if (!response.ok || !payload.success) throw new Error(payload.message ?? 'Review could not be saved.');
-      setMessage(rating === 'good' ? 'Review saved. Nice work.' : 'Review saved. This card will return sooner.');
-      setCardIndex((current) => current + 1); setRevealed(false);
-    } catch (requestError) { setError(requestError instanceof Error ? requestError.message : 'Review could not be saved.'); }
-    finally { setSaving(false); }
+      if (!response.ok || !payload.success)
+        throw new Error(payload.message ?? 'Review could not be saved.');
+      setMessage(
+        rating === 'good'
+          ? 'Review saved. Nice work.'
+          : 'Review saved. This card will return sooner.',
+      );
+      setCardIndex((current) => current + 1);
+      setRevealed(false);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Review could not be saved.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const deleteDeck = async (deck: Deck) => {
     if (!window.confirm(`Delete “${deck.title}” and its cards?`)) return;
-    const response = await fetch(`${API_BASE_URL}/flashcard-decks/${deck.id}`, { method: 'DELETE', credentials: 'include' });
-    if (!response.ok) { setError('Deck could not be deleted.'); return; }
+    const response = await fetch(`${API_BASE_URL}/flashcard-decks/${deck.id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (!response.ok) {
+      setError('Deck could not be deleted.');
+      return;
+    }
     setDecks((current) => current.filter((item) => item.id !== deck.id));
   };
 
   if (activeDeck) {
     const card = queue[cardIndex];
-    return <div className="page-stack product-page"><header className="page-heading"><div><p className="eyebrow accent">Review session</p><h2>{activeDeck.title}</h2><p>{queue.length ? `Card ${Math.min(cardIndex + 1, queue.length)} of ${queue.length} due` : 'Due cards in this deck'}</p></div><button type="button" className="btn btn-secondary" onClick={() => { setActiveDeck(null); setQueue([]); setCardIndex(0); }}>Back to decks</button></header>
-      {error ? <p className="inline-error" role="alert">{error}</p> : null}
-      {card ? <section className="flashcard-review" aria-live="polite"><p className="eyebrow">{card.reviewStatus}</p><h3>{card.front}</h3>{card.hint ? <p className="flashcard-hint">Hint: {card.hint}</p> : null}{revealed ? <div className="flashcard-answer"><p className="eyebrow">Answer</p><p>{card.back}</p></div> : <button type="button" className="btn btn-primary" onClick={() => setRevealed(true)}>Reveal answer</button>}{revealed ? <div className="review-ratings"><button type="button" className="btn btn-secondary" disabled={saving} onClick={() => void rateCard('again')}>Again</button><button type="button" className="btn btn-secondary" disabled={saving} onClick={() => void rateCard('hard')}>Hard</button><button type="button" className="btn btn-primary" disabled={saving} onClick={() => void rateCard('good')}>Good</button></div> : null}<p className="inline-state" role="status">{message}</p></section> : queue.length === 0 ? <div className="empty-state"><h3>You’re all caught up</h3><p>This deck has no cards due for review right now.</p><button type="button" className="btn btn-secondary" onClick={() => void openDeck(activeDeck)}>Check again</button></div> : <div className="empty-state"><h3>Review complete</h3><p>You finished the cards that were due.</p><button type="button" className="btn btn-primary" onClick={() => void openDeck(activeDeck)}>Review again</button></div>}
-    </div>;
+    return (
+      <div className="page-stack product-page">
+        <header className="page-heading">
+          <div>
+            <p className="eyebrow accent">Review session</p>
+            <h2>{activeDeck.title}</h2>
+            <p>
+              {queue.length
+                ? `Card ${Math.min(cardIndex + 1, queue.length)} of ${queue.length} due`
+                : 'Due cards in this deck'}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              setActiveDeck(null);
+              setQueue([]);
+              setCardIndex(0);
+            }}
+          >
+            Back to decks
+          </button>
+        </header>
+        {error ? (
+          <p className="inline-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {card ? (
+          <section className="flashcard-review" aria-live="polite">
+            <p className="eyebrow">{card.reviewStatus}</p>
+            <h3>{card.front}</h3>
+            {card.hint ? <p className="flashcard-hint">Hint: {card.hint}</p> : null}
+            {revealed ? (
+              <div className="flashcard-answer">
+                <p className="eyebrow">Answer</p>
+                <p>{card.back}</p>
+              </div>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={() => setRevealed(true)}>
+                Reveal answer
+              </button>
+            )}
+            {revealed ? (
+              <div className="review-ratings">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={saving}
+                  onClick={() => void rateCard('again')}
+                >
+                  Again
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={saving}
+                  onClick={() => void rateCard('hard')}
+                >
+                  Hard
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={saving}
+                  onClick={() => void rateCard('good')}
+                >
+                  Good
+                </button>
+              </div>
+            ) : null}
+            <p className="inline-state" role="status">
+              {message}
+            </p>
+          </section>
+        ) : queue.length === 0 ? (
+          <div className="empty-state">
+            <h3>You’re all caught up</h3>
+            <p>This deck has no cards due for review right now.</p>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void openDeck(activeDeck)}
+            >
+              Check again
+            </button>
+          </div>
+        ) : (
+          <div className="empty-state">
+            <h3>Review complete</h3>
+            <p>You finished the cards that were due.</p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void openDeck(activeDeck)}
+            >
+              Review again
+            </button>
+          </div>
+        )}
+      </div>
+    );
   }
 
-  return <div className="page-stack product-page"><header className="page-heading"><div><p className="eyebrow accent">Practice</p><h2>Flashcards</h2><p>Review due cards and keep learning at your pace.</p></div><button type="button" className="btn btn-primary" onClick={() => setShowCreate((current) => !current)}>{showCreate ? 'Close form' : 'Create deck'}</button></header>
-    {error ? <p className="inline-error" role="alert">{error}</p> : null}
-    {showCreate ? <section className="learning-panel"><div className="section-heading"><div><p className="eyebrow">New deck</p><h3>Create a deck with its first card</h3></div></div><form className="quiz-create-form" onSubmit={(event) => void createDeck(event)}><label className="field-label">Deck title<input value={title} onChange={(event) => setTitle(event.target.value)} minLength={2} maxLength={150} required /></label><label className="field-label">Description (optional)<input value={description} onChange={(event) => setDescription(event.target.value)} maxLength={1000} /></label><label className="field-label">Subject<select value={subjectId} onChange={(event) => setSubjectId(event.target.value)}><option value="">No subject</option>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label><div className="planner-form-row"><label className="field-label">Front<input value={front} onChange={(event) => setFront(event.target.value)} minLength={2} maxLength={1000} required /></label><label className="field-label">Back<input value={back} onChange={(event) => setBack(event.target.value)} minLength={2} maxLength={2000} required /></label></div><button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Create deck'}</button></form></section> : null}
-    <section className="learning-grid" aria-label="Your flashcard decks">{loading ? <p className="inline-state" role="status">Loading decks…</p> : decks.length === 0 ? <div className="empty-state"><h3>No decks yet</h3><p>Create a deck to start building your review history.</p><button type="button" className="btn btn-secondary" onClick={() => setShowCreate(true)}>Create your first deck</button></div> : decks.map((deck) => <article className="learning-card" key={deck.id}><div className="learning-card-top"><span className="learning-card-symbol">▱</span><span className="learning-count">{deck.cardCount} {deck.cardCount === 1 ? 'card' : 'cards'}</span></div><h3>{deck.title}</h3><p>{deck.description || (deck.subjectId ? subjects.find((subject) => subject.id === deck.subjectId)?.name : 'Personal deck')}</p><div className="learning-card-actions"><button type="button" className="btn btn-primary" disabled={deck.cardCount === 0} onClick={() => void openDeck(deck)}>Review due</button><button type="button" className="text-action text-danger" onClick={() => void deleteDeck(deck)}>Delete</button></div></article>)}</section>
-  </div>;
+  return (
+    <div className="page-stack product-page">
+      <header className="page-heading">
+        <div>
+          <p className="eyebrow accent">Practice</p>
+          <h2>Flashcards</h2>
+          <p>Review due cards and keep learning at your pace.</p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => setShowCreate((current) => !current)}
+        >
+          {showCreate ? 'Close form' : 'Create deck'}
+        </button>
+      </header>
+      {error ? (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {showCreate ? (
+        <section className="learning-panel">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">New deck</p>
+              <h3>Create a deck with its first card</h3>
+            </div>
+          </div>
+          <form className="quiz-create-form" onSubmit={(event) => void createDeck(event)}>
+            <label className="field-label">
+              Deck title
+              <input
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                minLength={2}
+                maxLength={150}
+                required
+              />
+            </label>
+            <label className="field-label">
+              Description (optional)
+              <input
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                maxLength={1000}
+              />
+            </label>
+            <label className="field-label">
+              Subject
+              <select value={subjectId} onChange={(event) => setSubjectId(event.target.value)}>
+                <option value="">No subject</option>
+                {subjects.map((subject) => (
+                  <option key={subject.id} value={subject.id}>
+                    {subject.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="planner-form-row">
+              <label className="field-label">
+                Front
+                <input
+                  value={front}
+                  onChange={(event) => setFront(event.target.value)}
+                  minLength={2}
+                  maxLength={1000}
+                  required
+                />
+              </label>
+              <label className="field-label">
+                Back
+                <input
+                  value={back}
+                  onChange={(event) => setBack(event.target.value)}
+                  minLength={2}
+                  maxLength={2000}
+                  required
+                />
+              </label>
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? 'Saving…' : 'Create deck'}
+            </button>
+          </form>
+        </section>
+      ) : null}
+      <section className="learning-grid" aria-label="Your flashcard decks">
+        {loading ? (
+          <p className="inline-state" role="status">
+            Loading decks…
+          </p>
+        ) : decks.length === 0 ? (
+          <div className="empty-state">
+            <h3>No decks yet</h3>
+            <p>Create a deck to start building your review history.</p>
+            <button type="button" className="btn btn-secondary" onClick={() => setShowCreate(true)}>
+              Create your first deck
+            </button>
+          </div>
+        ) : (
+          decks.map((deck) => (
+            <article className="learning-card" key={deck.id}>
+              <div className="learning-card-top">
+                <span className="learning-card-symbol">▱</span>
+                <span className="learning-count">
+                  {deck.cardCount} {deck.cardCount === 1 ? 'card' : 'cards'}
+                </span>
+              </div>
+              <h3>{deck.title}</h3>
+              <p>
+                {deck.description ||
+                  (deck.subjectId
+                    ? subjects.find((subject) => subject.id === deck.subjectId)?.name
+                    : 'Personal deck')}
+              </p>
+              <div className="learning-card-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={deck.cardCount === 0}
+                  onClick={() => void openDeck(deck)}
+                >
+                  Review due
+                </button>
+                <button
+                  type="button"
+                  className="text-action text-danger"
+                  onClick={() => void deleteDeck(deck)}
+                >
+                  Delete
+                </button>
+              </div>
+            </article>
+          ))
+        )}
+      </section>
+    </div>
+  );
 }

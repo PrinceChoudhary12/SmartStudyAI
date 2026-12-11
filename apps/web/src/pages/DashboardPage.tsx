@@ -8,12 +8,34 @@ type DashboardPageProps = {
 };
 
 type Subject = { id: string; name: string; description: string | null; color: string | null };
-type PlannerTask = { id: string; title: string; dueAt: string | null; completedAt: string | null; subjectId: string | null };
-type StudySession = { id: string; sessionType: string; durationSeconds: number; completed: boolean; createdAt: string; subjectId: string | null };
-type Profile = { course: string; specialization: string | null; educationLevel: string; subjectNames: string[] };
+type PlannerTask = {
+  id: string;
+  title: string;
+  dueAt: string | null;
+  completedAt: string | null;
+  subjectId: string | null;
+};
+type StudySession = {
+  id: string;
+  sessionType: string;
+  durationSeconds: number;
+  completed: boolean;
+  createdAt: string;
+  subjectId: string | null;
+};
+type Profile = {
+  course: string;
+  specialization: string | null;
+  educationLevel: string;
+  subjectNames: string[];
+};
 
 function shortDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(value));
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(value));
 }
 
 function formatStudyTime(seconds: number) {
@@ -35,19 +57,33 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
       setLoading(true);
       setError('');
       try {
-        const [profileResponse, subjectResponse, taskResponse, sessionResponse] = await Promise.all([
-          fetch(`${API_BASE_URL}/profile`, { credentials: 'include' }),
-          fetch(`${API_BASE_URL}/subjects`, { credentials: 'include' }),
-          fetch(`${API_BASE_URL}/planner/tasks?filter=open&limit=100`, { credentials: 'include' }),
-          fetch(`${API_BASE_URL}/study-sessions`, { credentials: 'include' }),
-        ]);
-        if ([profileResponse, subjectResponse, taskResponse, sessionResponse].some((response) => !response.ok)) {
+        const [profileResponse, subjectResponse, taskResponse, sessionResponse] = await Promise.all(
+          [
+            fetch(`${API_BASE_URL}/profile`, { credentials: 'include' }),
+            fetch(`${API_BASE_URL}/subjects`, { credentials: 'include' }),
+            fetch(`${API_BASE_URL}/planner/tasks?filter=open&limit=100`, {
+              credentials: 'include',
+            }),
+            fetch(`${API_BASE_URL}/study-sessions`, { credentials: 'include' }),
+          ],
+        );
+        if (
+          [profileResponse, subjectResponse, taskResponse, sessionResponse].some(
+            (response) => !response.ok,
+          )
+        ) {
           throw new Error('Some dashboard data could not be loaded. Refresh to try again.');
         }
-        const [profilePayload, subjectPayload, taskPayload, sessionPayload] = await Promise.all([
-          profileResponse.json(), subjectResponse.json(), taskResponse.json(), sessionResponse.json(),
-        ]) as [
-          { data?: Profile | null }, { data?: Subject[] }, { data?: PlannerTask[] }, { data?: StudySession[] },
+        const [profilePayload, subjectPayload, taskPayload, sessionPayload] = (await Promise.all([
+          profileResponse.json(),
+          subjectResponse.json(),
+          taskResponse.json(),
+          sessionResponse.json(),
+        ])) as [
+          { data?: Profile | null },
+          { data?: Subject[] },
+          { data?: PlannerTask[] },
+          { data?: StudySession[] },
         ];
         if (!active) return;
         setProfile(profilePayload.data ?? null);
@@ -55,57 +91,264 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
         setTasks(taskPayload.data ?? []);
         setSessions(sessionPayload.data ?? []);
       } catch (requestError) {
-        if (active) setError(requestError instanceof Error ? requestError.message : 'Dashboard data could not be loaded.');
+        if (active)
+          setError(
+            requestError instanceof Error
+              ? requestError.message
+              : 'Dashboard data could not be loaded.',
+          );
       } finally {
         if (active) setLoading(false);
       }
     };
     void load();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const subjectNames = useMemo(() => new Map(subjects.map((subject) => [subject.id, subject.name])), [subjects]);
-  const studySeconds = sessions.filter((session) => session.completed).reduce((sum, session) => sum + session.durationSeconds, 0);
-  const upcomingTasks = tasks.filter((task) => task.dueAt && new Date(task.dueAt).getTime() >= Date.now()).slice(0, 5);
-  const recentSessions = [...sessions].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
+  const subjectNames = useMemo(
+    () => new Map(subjects.map((subject) => [subject.id, subject.name])),
+    [subjects],
+  );
+  const studySeconds = sessions
+    .filter((session) => session.completed)
+    .reduce((sum, session) => sum + session.durationSeconds, 0);
+  const upcomingTasks = tasks
+    .filter((task) => task.dueAt && new Date(task.dueAt).getTime() >= Date.now())
+    .slice(0, 5);
+  const recentSessions = [...sessions]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 5);
 
   return (
     <div className="page-stack product-page dashboard-page">
       <section className="dashboard-welcome">
-        <div><p className="eyebrow accent">Your learning day</p><h2>Good to see you, {userName}.</h2><p>{profile ? `${profile.course}${profile.specialization ? ` · ${profile.specialization}` : ''}` : 'Your study workspace is ready.'}</p></div>
-        <button type="button" className="btn btn-primary" onClick={() => onNavigate('study')}>Start a study session</button>
+        <div>
+          <p className="eyebrow accent">Your learning day</p>
+          <h2>Good to see you, {userName}.</h2>
+          <p>
+            {profile
+              ? `${profile.course}${profile.specialization ? ` · ${profile.specialization}` : ''}`
+              : 'Your study workspace is ready.'}
+          </p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => onNavigate('study')}>
+          Start a study session
+        </button>
       </section>
 
-      {error ? <section className="inline-error-panel" role="alert"><p>{error}</p><button type="button" className="btn btn-secondary" onClick={() => window.location.reload()}>Refresh dashboard</button></section> : null}
+      {error ? (
+        <section className="inline-error-panel" role="alert">
+          <p>{error}</p>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => window.location.reload()}
+          >
+            Refresh dashboard
+          </button>
+        </section>
+      ) : null}
 
       <section className="dashboard-stats" aria-label="Study summary">
-        <article><span className="dashboard-stat-glyph">◷</span><p>Completed study time</p><strong>{loading ? '—' : formatStudyTime(studySeconds)}</strong><small>{loading ? 'Loading activity' : `${sessions.filter((session) => session.completed).length} saved sessions`}</small></article>
-        <article><span className="dashboard-stat-glyph">▤</span><p>Your subjects</p><strong>{loading ? '—' : subjects.length}</strong><small>{loading ? 'Loading subjects' : subjects.length ? 'Ready to study' : 'Add your first subject'}</small></article>
-        <article><span className="dashboard-stat-glyph">▦</span><p>Open tasks</p><strong>{loading ? '—' : tasks.length}</strong><small>{loading ? 'Loading plan' : upcomingTasks.length ? `${upcomingTasks.length} upcoming with dates` : 'Nothing scheduled yet'}</small></article>
+        <article>
+          <span className="dashboard-stat-glyph">◷</span>
+          <p>Completed study time</p>
+          <strong>{loading ? '—' : formatStudyTime(studySeconds)}</strong>
+          <small>
+            {loading
+              ? 'Loading activity'
+              : `${sessions.filter((session) => session.completed).length} saved sessions`}
+          </small>
+        </article>
+        <article>
+          <span className="dashboard-stat-glyph">▤</span>
+          <p>Your subjects</p>
+          <strong>{loading ? '—' : subjects.length}</strong>
+          <small>
+            {loading
+              ? 'Loading subjects'
+              : subjects.length
+                ? 'Ready to study'
+                : 'Add your first subject'}
+          </small>
+        </article>
+        <article>
+          <span className="dashboard-stat-glyph">▦</span>
+          <p>Open tasks</p>
+          <strong>{loading ? '—' : tasks.length}</strong>
+          <small>
+            {loading
+              ? 'Loading plan'
+              : upcomingTasks.length
+                ? `${upcomingTasks.length} upcoming with dates`
+                : 'Nothing scheduled yet'}
+          </small>
+        </article>
       </section>
 
       <section className="dashboard-quick-actions" aria-label="Quick actions">
-        <button type="button" onClick={() => onNavigate('planner')}><span aria-hidden="true">＋</span><strong>Add a task</strong><small>Plan your next deadline</small></button>
-        <button type="button" onClick={() => onNavigate('quizzes')}><span aria-hidden="true">✓</span><strong>Practice a quiz</strong><small>Check what you know</small></button>
-        <button type="button" onClick={() => onNavigate('flashcards')}><span aria-hidden="true">▱</span><strong>Review cards</strong><small>Revisit due concepts</small></button>
-        <button type="button" onClick={() => onNavigate('brain-gym')}><span aria-hidden="true">◇</span><strong>Brain Gym</strong><small>Take a short challenge</small></button>
+        <button type="button" onClick={() => onNavigate('planner')}>
+          <span aria-hidden="true">＋</span>
+          <strong>Add a task</strong>
+          <small>Plan your next deadline</small>
+        </button>
+        <button type="button" onClick={() => onNavigate('quizzes')}>
+          <span aria-hidden="true">✓</span>
+          <strong>Practice a quiz</strong>
+          <small>Check what you know</small>
+        </button>
+        <button type="button" onClick={() => onNavigate('flashcards')}>
+          <span aria-hidden="true">▱</span>
+          <strong>Review cards</strong>
+          <small>Revisit due concepts</small>
+        </button>
+        <button type="button" onClick={() => onNavigate('brain-gym')}>
+          <span aria-hidden="true">◇</span>
+          <strong>Brain Gym</strong>
+          <small>Take a short challenge</small>
+        </button>
       </section>
 
       <div className="dashboard-columns">
         <section className="dashboard-panel" aria-labelledby="dashboard-subjects-heading">
-          <div className="section-heading"><div><p className="eyebrow">Your workspace</p><h3 id="dashboard-subjects-heading">Subjects</h3></div><button type="button" className="text-action" onClick={() => onNavigate('subjects')}>Manage</button></div>
-          {loading ? <p className="inline-state" role="status">Loading subjects…</p> : subjects.length ? <ul className="dashboard-list">{subjects.slice(0, 5).map((subject) => <li key={subject.id}><span className="subject-swatch" style={{ backgroundColor: subject.color ?? undefined }} /><div><strong>{subject.name}</strong><small>{subject.description || 'No description added'}</small></div><button type="button" className="text-action" onClick={() => onNavigate('study')}>Study</button></li>)}</ul> : <div className="empty-state"><h3>Start with a subject</h3><p>Add the topics you want to keep in one place.</p><button type="button" className="btn btn-secondary" onClick={() => onNavigate('subjects')}>Add subject</button></div>}
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Your workspace</p>
+              <h3 id="dashboard-subjects-heading">Subjects</h3>
+            </div>
+            <button type="button" className="text-action" onClick={() => onNavigate('subjects')}>
+              Manage
+            </button>
+          </div>
+          {loading ? (
+            <p className="inline-state" role="status">
+              Loading subjects…
+            </p>
+          ) : subjects.length ? (
+            <ul className="dashboard-list">
+              {subjects.slice(0, 5).map((subject) => (
+                <li key={subject.id}>
+                  <span
+                    className="subject-swatch"
+                    style={{ backgroundColor: subject.color ?? undefined }}
+                  />
+                  <div>
+                    <strong>{subject.name}</strong>
+                    <small>{subject.description || 'No description added'}</small>
+                  </div>
+                  <button type="button" className="text-action" onClick={() => onNavigate('study')}>
+                    Study
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="empty-state">
+              <h3>Start with a subject</h3>
+              <p>Add the topics you want to keep in one place.</p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => onNavigate('subjects')}
+              >
+                Add subject
+              </button>
+            </div>
+          )}
         </section>
 
         <section className="dashboard-panel" aria-labelledby="dashboard-plan-heading">
-          <div className="section-heading"><div><p className="eyebrow">Stay on track</p><h3 id="dashboard-plan-heading">Upcoming plan</h3></div><button type="button" className="text-action" onClick={() => onNavigate('planner')}>Open planner</button></div>
-          {loading ? <p className="inline-state" role="status">Loading your plan…</p> : upcomingTasks.length ? <ul className="dashboard-list">{upcomingTasks.map((task) => <li key={task.id}><span className="task-marker" /><div><strong>{task.title}</strong><small>{task.subjectId ? subjectNames.get(task.subjectId) ?? 'Subject' : 'Personal task'}</small></div><time dateTime={task.dueAt ?? undefined}>{task.dueAt ? shortDate(task.dueAt) : 'No date'}</time></li>)}</ul> : <div className="empty-state"><h3>Nothing on the plan yet</h3><p>Add a deadline or study task when you’re ready.</p><button type="button" className="btn btn-secondary" onClick={() => onNavigate('planner')}>Plan a task</button></div>}
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Stay on track</p>
+              <h3 id="dashboard-plan-heading">Upcoming plan</h3>
+            </div>
+            <button type="button" className="text-action" onClick={() => onNavigate('planner')}>
+              Open planner
+            </button>
+          </div>
+          {loading ? (
+            <p className="inline-state" role="status">
+              Loading your plan…
+            </p>
+          ) : upcomingTasks.length ? (
+            <ul className="dashboard-list">
+              {upcomingTasks.map((task) => (
+                <li key={task.id}>
+                  <span className="task-marker" />
+                  <div>
+                    <strong>{task.title}</strong>
+                    <small>
+                      {task.subjectId
+                        ? (subjectNames.get(task.subjectId) ?? 'Subject')
+                        : 'Personal task'}
+                    </small>
+                  </div>
+                  <time dateTime={task.dueAt ?? undefined}>
+                    {task.dueAt ? shortDate(task.dueAt) : 'No date'}
+                  </time>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="empty-state">
+              <h3>Nothing on the plan yet</h3>
+              <p>Add a deadline or study task when you’re ready.</p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => onNavigate('planner')}
+              >
+                Plan a task
+              </button>
+            </div>
+          )}
         </section>
       </div>
 
       <section className="dashboard-panel" aria-labelledby="dashboard-activity-heading">
-        <div className="section-heading"><div><p className="eyebrow">Your practice</p><h3 id="dashboard-activity-heading">Recent study sessions</h3></div><button type="button" className="text-action" onClick={() => onNavigate('study')}>Study timer</button></div>
-        {loading ? <p className="inline-state" role="status">Loading recent activity…</p> : recentSessions.length ? <ul className="dashboard-list dashboard-session-list">{recentSessions.map((session) => <li key={session.id}><span className="session-marker" /><div><strong>{session.sessionType.replace('_', ' ')}</strong><small>{session.subjectId ? subjectNames.get(session.subjectId) ?? 'Subject' : 'No subject selected'}</small></div><span>{formatStudyTime(session.durationSeconds)}</span><time dateTime={session.createdAt}>{shortDate(session.createdAt)}</time></li>)}</ul> : <div className="empty-state"><h3>Your study history starts here</h3><p>Completed focus sessions will appear here after you use the timer.</p><button type="button" className="btn btn-secondary" onClick={() => onNavigate('study')}>Open study timer</button></div>}
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Your practice</p>
+            <h3 id="dashboard-activity-heading">Recent study sessions</h3>
+          </div>
+          <button type="button" className="text-action" onClick={() => onNavigate('study')}>
+            Study timer
+          </button>
+        </div>
+        {loading ? (
+          <p className="inline-state" role="status">
+            Loading recent activity…
+          </p>
+        ) : recentSessions.length ? (
+          <ul className="dashboard-list dashboard-session-list">
+            {recentSessions.map((session) => (
+              <li key={session.id}>
+                <span className="session-marker" />
+                <div>
+                  <strong>{session.sessionType.replace('_', ' ')}</strong>
+                  <small>
+                    {session.subjectId
+                      ? (subjectNames.get(session.subjectId) ?? 'Subject')
+                      : 'No subject selected'}
+                  </small>
+                </div>
+                <span>{formatStudyTime(session.durationSeconds)}</span>
+                <time dateTime={session.createdAt}>{shortDate(session.createdAt)}</time>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="empty-state">
+            <h3>Your study history starts here</h3>
+            <p>Completed focus sessions will appear here after you use the timer.</p>
+            <button type="button" className="btn btn-secondary" onClick={() => onNavigate('study')}>
+              Open study timer
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );

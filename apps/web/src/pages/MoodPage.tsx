@@ -43,7 +43,9 @@ export function MoodPage() {
       const payload = (await response.json()) as { data?: MoodEntry[] };
       setEntries(payload.data ?? []);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Mood history could not be loaded.');
+      setError(
+        requestError instanceof Error ? requestError.message : 'Mood history could not be loaded.',
+      );
     } finally {
       setLoading(false);
     }
@@ -84,8 +86,21 @@ export function MoodPage() {
 
   return (
     <div className="page-stack product-page">
-      <header className="page-heading"><div><p className="eyebrow accent">Organize</p><h2>Mood check-in</h2><p>A brief, private note to help you reflect before studying.</p></div></header>
-      {error ? <div className="inline-error-panel" role="alert"><p>{error}</p><Button type="button" variant="secondary" onClick={() => void loadEntries()}>Try again</Button></div> : null}
+      <header className="page-heading">
+        <div>
+          <p className="eyebrow accent">Organize</p>
+          <h2>Mood check-in</h2>
+          <p>A brief, private note to help you reflect before studying.</p>
+        </div>
+      </header>
+      {error ? (
+        <div className="inline-error-panel" role="alert">
+          <p>{error}</p>
+          <Button type="button" variant="secondary" onClick={() => void loadEntries()}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
 
       <div className="content-grid">
         <Card title="How are you feeling?">
@@ -117,7 +132,9 @@ export function MoodPage() {
             </Button>
 
             {statusMessage ? (
-              <p className="inline-state" role="status">{statusMessage}</p>
+              <p className="inline-state" role="status">
+                {statusMessage}
+              </p>
             ) : null}
           </div>
         </Card>
@@ -126,8 +143,16 @@ export function MoodPage() {
           <p className="mood-quote">{quotes[selectedMood]}</p>
 
           <h3>Recent check-ins</h3>
-          {loading ? <p className="inline-state" role="status">Loading check-ins…</p> : null}
-          {!loading && entries.length === 0 ? <div className="empty-state"><p>No check-ins saved yet.</p></div> : null}
+          {loading ? (
+            <p className="inline-state" role="status">
+              Loading check-ins…
+            </p>
+          ) : null}
+          {!loading && entries.length === 0 ? (
+            <div className="empty-state">
+              <p>No check-ins saved yet.</p>
+            </div>
+          ) : null}
           <ul className="list-panel mood-history-list">
             {entries.slice(0, 5).map((entry) => (
               <li key={entry.id}>

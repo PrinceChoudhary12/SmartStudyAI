@@ -145,7 +145,9 @@ describe('Auth API', () => {
   });
 
   it('updates only the authenticated user display name and validates the request', async () => {
-    expect((await request(app).patch('/api/auth/me').send({ name: 'Changed Name' })).status).toBe(401);
+    expect((await request(app).patch('/api/auth/me').send({ name: 'Changed Name' })).status).toBe(
+      401,
+    );
     const registration = await request(app).post('/api/auth/register').send({
       name: 'Alice Student',
       email: 'profile-name@example.com',
@@ -153,7 +155,10 @@ describe('Auth API', () => {
     });
     const cookie = registration.headers['set-cookie'][0].split(';')[0];
 
-    const invalid = await request(app).patch('/api/auth/me').set('Cookie', cookie).send({ name: 'A' });
+    const invalid = await request(app)
+      .patch('/api/auth/me')
+      .set('Cookie', cookie)
+      .send({ name: 'A' });
     expect(invalid.status).toBe(400);
 
     const updated = await request(app)
@@ -161,7 +166,10 @@ describe('Auth API', () => {
       .set('Cookie', cookie)
       .send({ name: 'Alice Updated' });
     expect(updated.status).toBe(200);
-    expect(updated.body.data).toMatchObject({ name: 'Alice Updated', email: 'profile-name@example.com' });
+    expect(updated.body.data).toMatchObject({
+      name: 'Alice Updated',
+      email: 'profile-name@example.com',
+    });
     expect(updated.body.data).not.toHaveProperty('passwordHash');
   });
 
@@ -735,11 +743,14 @@ describe('Education profile and planner API', () => {
     const authBefore = await request(app).get('/api/auth/me').set('Cookie', cookie);
     expect(authBefore.body.data.onboardingComplete).toBe(false);
 
-    const invalid = await request(app).put('/api/profile').set('Cookie', cookie).send({
-      ...profileInput,
-      academicSystem: 'custom',
-      customAcademicDetails: '',
-    });
+    const invalid = await request(app)
+      .put('/api/profile')
+      .set('Cookie', cookie)
+      .send({
+        ...profileInput,
+        academicSystem: 'custom',
+        customAcademicDetails: '',
+      });
     expect(invalid.status).toBe(400);
 
     const saved = await request(app).put('/api/profile').set('Cookie', cookie).send(profileInput);
@@ -752,7 +763,9 @@ describe('Education profile and planner API', () => {
       onboardingComplete: true,
     });
     expect(saved.body.data).not.toHaveProperty('userId');
-    expect((await request(app).get('/api/auth/me').set('Cookie', cookie)).body.data.onboardingComplete).toBe(true);
+    expect(
+      (await request(app).get('/api/auth/me').set('Cookie', cookie)).body.data.onboardingComplete,
+    ).toBe(true);
 
     const subjects = await request(app).get('/api/subjects').set('Cookie', cookie);
     expect(subjects.body.data.map((subject: { name: string }) => subject.name)).toEqual([
@@ -766,14 +779,19 @@ describe('Education profile and planner API', () => {
     const otherCookie = await registerUser('profile-other@example.com');
     await request(app).put('/api/profile').set('Cookie', ownerCookie).send(profileInput);
 
-    const edited = await request(app).put('/api/profile').set('Cookie', ownerCookie).send({
-      ...profileInput,
-      course: 'BCA',
-      specialization: null,
-      subjectNames: ['Algorithms', 'Operating Systems'],
-    });
+    const edited = await request(app)
+      .put('/api/profile')
+      .set('Cookie', ownerCookie)
+      .send({
+        ...profileInput,
+        course: 'BCA',
+        specialization: null,
+        subjectNames: ['Algorithms', 'Operating Systems'],
+      });
     expect(edited.status).toBe(200);
-    expect((await request(app).get('/api/profile').set('Cookie', otherCookie)).body.data).toBeNull();
+    expect(
+      (await request(app).get('/api/profile').set('Cookie', otherCookie)).body.data,
+    ).toBeNull();
 
     const subjects = await request(app).get('/api/subjects').set('Cookie', ownerCookie);
     expect(subjects.body.data.map((subject: { name: string }) => subject.name).sort()).toEqual([
@@ -787,11 +805,18 @@ describe('Education profile and planner API', () => {
     expect((await request(app).get('/api/planner/tasks')).status).toBe(401);
     const ownerCookie = await registerUser('planner-owner@example.com');
     const otherCookie = await registerUser('planner-other@example.com');
-    const subject = await request(app).post('/api/subjects').set('Cookie', ownerCookie).send({ name: 'Physics' });
+    const subject = await request(app)
+      .post('/api/subjects')
+      .set('Cookie', ownerCookie)
+      .send({ name: 'Physics' });
     const created = await request(app)
       .post('/api/planner/tasks')
       .set('Cookie', ownerCookie)
-      .send({ title: 'Review mechanics', subjectId: subject.body.data.id, dueAt: '2026-11-01T12:00:00.000Z' });
+      .send({
+        title: 'Review mechanics',
+        subjectId: subject.body.data.id,
+        dueAt: '2026-11-01T12:00:00.000Z',
+      });
     expect(created.status).toBe(201);
 
     const otherList = await request(app).get('/api/planner/tasks').set('Cookie', otherCookie);
@@ -808,6 +833,9 @@ describe('Education profile and planner API', () => {
       .send({ completed: true });
     expect(completed.status).toBe(200);
     expect(completed.body.data.completedAt).toEqual(expect.any(String));
-    expect((await request(app).get('/api/planner/tasks?filter=open').set('Cookie', ownerCookie)).body.data).toEqual([]);
+    expect(
+      (await request(app).get('/api/planner/tasks?filter=open').set('Cookie', ownerCookie)).body
+        .data,
+    ).toEqual([]);
   });
 });

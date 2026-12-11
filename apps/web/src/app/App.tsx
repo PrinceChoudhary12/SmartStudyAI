@@ -45,7 +45,13 @@ export type AuthUser = {
 };
 
 const navItems: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', description: 'Your study overview', path: '/', group: 'Learn' },
+  {
+    id: 'dashboard',
+    label: 'Dashboard',
+    description: 'Your study overview',
+    path: '/',
+    group: 'Learn',
+  },
   {
     id: 'subjects',
     label: 'Subjects',
@@ -81,7 +87,13 @@ const navItems: NavItem[] = [
     path: '/mood',
     group: 'Organize',
   },
-  { id: 'quizzes', label: 'Quizzes', description: 'Practice and assessments', path: '/quizzes', group: 'Practice' },
+  {
+    id: 'quizzes',
+    label: 'Quizzes',
+    description: 'Practice and assessments',
+    path: '/quizzes',
+    group: 'Practice',
+  },
   {
     id: 'flashcards',
     label: 'Flashcards',
@@ -96,7 +108,13 @@ const navItems: NavItem[] = [
     path: '/brain-gym',
     group: 'Practice',
   },
-  { id: 'profile', label: 'Profile', description: 'Course and personal details', path: '/profile', group: 'Account' },
+  {
+    id: 'profile',
+    label: 'Profile',
+    description: 'Course and personal details',
+    path: '/profile',
+    group: 'Account',
+  },
   {
     id: 'settings',
     label: 'Settings',
@@ -186,7 +204,10 @@ function ProtectedLayout({
           }
         />
         <Route path="/subjects" element={<SubjectsPage />} />
-        <Route path="/profile" element={<ProfilePage user={user} onProfileUpdated={onProfileUpdated} />} />
+        <Route
+          path="/profile"
+          element={<ProfilePage user={user} onProfileUpdated={onProfileUpdated} />}
+        />
         <Route path="/study" element={<StudyPage />} />
         <Route path="/planner" element={<PlannerPage />} />
         <Route path="/mood" element={<MoodPage />} />
@@ -194,7 +215,10 @@ function ProtectedLayout({
         <Route path="/flashcards" element={<FlashcardsPage />} />
         <Route path="/brain-gym" element={<BrainGymPage onNavigate={() => navigate('/')} />} />
         <Route path="/assistant" element={<AIStudyAssistantPage />} />
-        <Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={updateTheme} />} />
+        <Route
+          path="/settings"
+          element={<SettingsPage theme={theme} onThemeChange={updateTheme} />}
+        />
         <Route path="/404" element={<NotFoundPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
@@ -276,7 +300,11 @@ function AppRoutes() {
           user ? (
             <Navigate to={user.onboardingComplete ? '/' : '/setup'} replace />
           ) : (
-            <LoginPage onAuthenticated={async () => { await fetchCurrentUser(); }} />
+            <LoginPage
+              onAuthenticated={async () => {
+                await fetchCurrentUser();
+              }}
+            />
           )
         }
       />
@@ -286,7 +314,11 @@ function AppRoutes() {
           user ? (
             <Navigate to={user.onboardingComplete ? '/' : '/setup'} replace />
           ) : (
-            <RegisterPage onAuthenticated={async () => { await fetchCurrentUser(); }} />
+            <RegisterPage
+              onAuthenticated={async () => {
+                await fetchCurrentUser();
+              }}
+            />
           )
         }
       />
@@ -294,7 +326,13 @@ function AppRoutes() {
         path="/*"
         element={
           user ? (
-            <ProtectedLayout user={user} onLogout={handleLogout} onProfileUpdated={async () => { await fetchCurrentUser(); }} />
+            <ProtectedLayout
+              user={user}
+              onLogout={handleLogout}
+              onProfileUpdated={async () => {
+                await fetchCurrentUser();
+              }}
+            />
           ) : (
             <Navigate to="/login" replace />
           )

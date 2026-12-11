@@ -57,17 +57,31 @@ export function StudyPage() {
           fetch(`${API_BASE_URL}/subjects`, { credentials: 'include' }),
           fetch(`${API_BASE_URL}/study-sessions`, { credentials: 'include' }),
         ]);
-        if (!subjectResponse.ok || !sessionResponse.ok) throw new Error('Study data could not be loaded.');
-        const [subjectPayload, sessionPayload] = await Promise.all([subjectResponse.json(), sessionResponse.json()]) as [{ data?: Subject[] }, { data?: StudySession[] }];
-        if (active) { setSubjects(subjectPayload.data ?? []); setSessions(sessionPayload.data ?? []); }
+        if (!subjectResponse.ok || !sessionResponse.ok)
+          throw new Error('Study data could not be loaded.');
+        const [subjectPayload, sessionPayload] = (await Promise.all([
+          subjectResponse.json(),
+          sessionResponse.json(),
+        ])) as [{ data?: Subject[] }, { data?: StudySession[] }];
+        if (active) {
+          setSubjects(subjectPayload.data ?? []);
+          setSessions(sessionPayload.data ?? []);
+        }
       } catch (requestError) {
-        if (active) setSessionError(requestError instanceof Error ? requestError.message : 'Study data could not be loaded.');
+        if (active)
+          setSessionError(
+            requestError instanceof Error
+              ? requestError.message
+              : 'Study data could not be loaded.',
+          );
       } finally {
         if (active) setSessionsLoading(false);
       }
     };
     void loadStudyData();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
   const saveCompletedSession = useCallback(async () => {
@@ -100,7 +114,11 @@ export function StudyPage() {
         setSessions(result.data ?? []);
       }
     } catch (requestError) {
-      setSessionError(requestError instanceof Error ? requestError.message : 'Completed session could not be saved.');
+      setSessionError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'Completed session could not be saved.',
+      );
     } finally {
       setSavingSession(false);
     }
@@ -155,8 +173,18 @@ export function StudyPage() {
 
   return (
     <div className="page-stack product-page">
-      <header className="page-heading"><div><p className="eyebrow accent">Learn</p><h2>Study timer</h2><p>Focus and recovery blocks saved to your study history.</p></div></header>
-      {sessionError ? <p className="inline-error" role="alert">{sessionError}</p> : null}
+      <header className="page-heading">
+        <div>
+          <p className="eyebrow accent">Learn</p>
+          <h2>Study timer</h2>
+          <p>Focus and recovery blocks saved to your study history.</p>
+        </div>
+      </header>
+      {sessionError ? (
+        <p className="inline-error" role="alert">
+          {sessionError}
+        </p>
+      ) : null}
 
       <div className="content-grid">
         <Card title="Timer">
@@ -218,8 +246,16 @@ export function StudyPage() {
 
         <Card title="Recent sessions">
           <ul className="list-panel" style={{ paddingLeft: 0 }}>
-            {sessionsLoading ? <li><p>Loading study history…</p></li> : null}
-            {!sessionsLoading && sessions.length === 0 ? <li><p>No sessions saved yet.</p></li> : null}
+            {sessionsLoading ? (
+              <li>
+                <p>Loading study history…</p>
+              </li>
+            ) : null}
+            {!sessionsLoading && sessions.length === 0 ? (
+              <li>
+                <p>No sessions saved yet.</p>
+              </li>
+            ) : null}
             {sessions.slice(0, 5).map((session) => (
               <li key={session.id}>
                 <div>

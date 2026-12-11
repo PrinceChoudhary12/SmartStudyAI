@@ -20,7 +20,13 @@ const profileSchema = z
     course: z.string().trim().min(2).max(120),
     specialization: z.string().trim().max(120).optional().nullable(),
     institution: z.string().trim().max(200).optional().nullable(),
-    courseStartYear: z.number().int().min(1900).max(new Date().getFullYear() + 10).optional().nullable(),
+    courseStartYear: z
+      .number()
+      .int()
+      .min(1900)
+      .max(new Date().getFullYear() + 10)
+      .optional()
+      .nullable(),
     currentYear: z.string().trim().max(40).optional().nullable(),
     academicSystem: z.enum(['grade', 'year', 'semester', 'term', 'custom']),
     currentTerm: z.string().trim().max(60).optional().nullable(),
@@ -32,10 +38,18 @@ const profileSchema = z
   .superRefine((profile, context) => {
     const normalizedNames = profile.subjectNames.map((name) => name.toLocaleLowerCase());
     if (new Set(normalizedNames).size !== normalizedNames.length) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ['subjectNames'], message: 'Subject names must be unique.' });
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['subjectNames'],
+        message: 'Subject names must be unique.',
+      });
     }
     if (profile.academicSystem === 'custom' && !profile.customAcademicDetails?.trim()) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ['customAcademicDetails'], message: 'Describe your academic structure.' });
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['customAcademicDetails'],
+        message: 'Describe your academic structure.',
+      });
     }
   });
 
@@ -103,12 +117,18 @@ profileRouter.put('/profile', async (req, res) => {
     const existingSubjects = await transaction.subject.findMany({
       where: {
         userId: req.user!.id,
-        OR: parsed.data.subjectNames.map((name) => ({ name: { equals: name, mode: 'insensitive' } })),
+        OR: parsed.data.subjectNames.map((name) => ({
+          name: { equals: name, mode: 'insensitive' },
+        })),
       },
       select: { name: true },
     });
-    const existingNames = new Set(existingSubjects.map((subject) => subject.name.toLocaleLowerCase()));
-    const missingSubjects = parsed.data.subjectNames.filter((name) => !existingNames.has(name.toLocaleLowerCase()));
+    const existingNames = new Set(
+      existingSubjects.map((subject) => subject.name.toLocaleLowerCase()),
+    );
+    const missingSubjects = parsed.data.subjectNames.filter(
+      (name) => !existingNames.has(name.toLocaleLowerCase()),
+    );
 
     if (missingSubjects.length > 0) {
       await transaction.subject.createMany({

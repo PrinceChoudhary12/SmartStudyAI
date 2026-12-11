@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 
-type EducationLevel = 'school' | 'diploma' | 'undergraduate' | 'postgraduate' | 'doctoral' | 'professional' | 'other';
+type EducationLevel =
+  'school' | 'diploma' | 'undergraduate' | 'postgraduate' | 'doctoral' | 'professional' | 'other';
 type AcademicSystem = 'grade' | 'year' | 'semester' | 'term' | 'custom';
 type Profile = {
   educationLevel: EducationLevel;
@@ -29,24 +30,97 @@ type SavedProfile = Omit<Profile, 'courseStartYear' | 'courseDurationYears'> & {
 const levels: Array<{ id: EducationLevel; label: string; note: string }> = [
   { id: 'school', label: 'School', note: 'Grades, terms or custom years' },
   { id: 'diploma', label: 'Diploma / Polytechnic', note: 'Technical and vocational diplomas' },
-  { id: 'undergraduate', label: "Undergraduate / Bachelor's", note: 'Bachelor degrees and first professional degrees' },
-  { id: 'postgraduate', label: "Postgraduate / Master's", note: 'Master degrees and postgraduate programs' },
+  {
+    id: 'undergraduate',
+    label: "Undergraduate / Bachelor's",
+    note: 'Bachelor degrees and first professional degrees',
+  },
+  {
+    id: 'postgraduate',
+    label: "Postgraduate / Master's",
+    note: 'Master degrees and postgraduate programs',
+  },
   { id: 'doctoral', label: 'Doctoral / PhD', note: 'Research and doctoral programs' },
-  { id: 'professional', label: 'Professional / Vocational', note: 'Certifications and career training' },
+  {
+    id: 'professional',
+    label: 'Professional / Vocational',
+    note: 'Certifications and career training',
+  },
   { id: 'other', label: 'Other / Custom', note: 'Build your own academic structure' },
 ];
 
 const coursesByLevel: Record<EducationLevel, string[]> = {
   school: ['School curriculum', 'Other / Custom'],
-  diploma: ['Diploma in Engineering', 'Diploma in Computer Science', 'Diploma in Business', 'Diploma in Health Sciences', 'Diploma in Design', 'Other / Custom'],
-  undergraduate: ['B.Tech', 'BE', 'B.Sc Engineering', 'BCA', 'B.Sc Computer Science', 'B.Sc', 'BBA', 'B.Com', 'BA', 'MBBS', 'BDS', 'Nursing', 'B.Pharm', 'LLB', 'B.Ed', 'B.Des', 'B.Arch', 'B.Sc Agriculture', 'Other / Custom'],
-  postgraduate: ['M.Tech', 'ME', 'MCA', 'M.Sc Computer Science', 'M.Sc', 'MBA', 'M.Com', 'MA', 'MD', 'MDS', 'M.Pharm', 'LLM', 'M.Ed', 'M.Des', 'M.Arch', 'Other / Custom'],
+  diploma: [
+    'Diploma in Engineering',
+    'Diploma in Computer Science',
+    'Diploma in Business',
+    'Diploma in Health Sciences',
+    'Diploma in Design',
+    'Other / Custom',
+  ],
+  undergraduate: [
+    'B.Tech',
+    'BE',
+    'B.Sc Engineering',
+    'BCA',
+    'B.Sc Computer Science',
+    'B.Sc',
+    'BBA',
+    'B.Com',
+    'BA',
+    'MBBS',
+    'BDS',
+    'Nursing',
+    'B.Pharm',
+    'LLB',
+    'B.Ed',
+    'B.Des',
+    'B.Arch',
+    'B.Sc Agriculture',
+    'Other / Custom',
+  ],
+  postgraduate: [
+    'M.Tech',
+    'ME',
+    'MCA',
+    'M.Sc Computer Science',
+    'M.Sc',
+    'MBA',
+    'M.Com',
+    'MA',
+    'MD',
+    'MDS',
+    'M.Pharm',
+    'LLM',
+    'M.Ed',
+    'M.Des',
+    'M.Arch',
+    'Other / Custom',
+  ],
   doctoral: ['PhD', 'Doctor of Education', 'Doctor of Business Administration', 'Other / Custom'],
-  professional: ['Professional certification', 'Vocational training', 'Apprenticeship', 'Other / Custom'],
+  professional: [
+    'Professional certification',
+    'Vocational training',
+    'Apprenticeship',
+    'Other / Custom',
+  ],
   other: ['Other / Custom'],
 };
 
-const engineeringBranches = ['CSE', 'IT', 'AI / ML', 'Data Science', 'DevOps', 'Cybersecurity', 'ECE', 'Electrical', 'Mechanical', 'Civil', 'Other'];
+const engineeringBranches = [
+  'CSE',
+  'IT',
+  'AI / ML',
+  'Data Science',
+  'DevOps',
+  'Cybersecurity',
+  'ECE',
+  'Electrical',
+  'Mechanical',
+  'Civil',
+  'Other',
+];
 const specializations: Record<string, string[]> = {
   'B.Tech': engineeringBranches,
   BE: engineeringBranches,
@@ -55,19 +129,63 @@ const specializations: Record<string, string[]> = {
   'M.Tech': engineeringBranches,
   ME: engineeringBranches,
   BCA: ['Application development', 'Cloud and DevOps', 'Cybersecurity', 'Data science', 'Other'],
-  'MCA': ['Application development', 'Cloud and DevOps', 'Cybersecurity', 'Data science', 'Other'],
-  'B.Sc Computer Science': ['Software systems', 'AI / ML', 'Data science', 'Cybersecurity', 'Other'],
-  'M.Sc Computer Science': ['Software systems', 'AI / ML', 'Data science', 'Cybersecurity', 'Other'],
-  'B.Sc': ['Biology', 'Chemistry', 'Physics', 'Mathematics', 'Statistics', 'Environmental science', 'Other'],
-  'M.Sc': ['Biology', 'Chemistry', 'Physics', 'Mathematics', 'Statistics', 'Environmental science', 'Other'],
+  MCA: ['Application development', 'Cloud and DevOps', 'Cybersecurity', 'Data science', 'Other'],
+  'B.Sc Computer Science': [
+    'Software systems',
+    'AI / ML',
+    'Data science',
+    'Cybersecurity',
+    'Other',
+  ],
+  'M.Sc Computer Science': [
+    'Software systems',
+    'AI / ML',
+    'Data science',
+    'Cybersecurity',
+    'Other',
+  ],
+  'B.Sc': [
+    'Biology',
+    'Chemistry',
+    'Physics',
+    'Mathematics',
+    'Statistics',
+    'Environmental science',
+    'Other',
+  ],
+  'M.Sc': [
+    'Biology',
+    'Chemistry',
+    'Physics',
+    'Mathematics',
+    'Statistics',
+    'Environmental science',
+    'Other',
+  ],
   BBA: ['Finance', 'Marketing', 'Human resources', 'Operations', 'Business analytics', 'Other'],
   MBA: ['Finance', 'Marketing', 'Human resources', 'Operations', 'Business analytics', 'Other'],
   'B.Com': ['Accounting', 'Finance', 'Taxation', 'Business analytics', 'Other'],
   'M.Com': ['Accounting', 'Finance', 'Taxation', 'Business analytics', 'Other'],
-  BA: ['History', 'Economics', 'Psychology', 'Political science', 'Literature', 'Sociology', 'Other'],
-  MA: ['History', 'Economics', 'Psychology', 'Political science', 'Literature', 'Sociology', 'Other'],
-  'MBBS': ['General medicine', 'Surgery', 'Pediatrics', 'Other'],
-  'BDS': ['Oral surgery', 'Orthodontics', 'Other'],
+  BA: [
+    'History',
+    'Economics',
+    'Psychology',
+    'Political science',
+    'Literature',
+    'Sociology',
+    'Other',
+  ],
+  MA: [
+    'History',
+    'Economics',
+    'Psychology',
+    'Political science',
+    'Literature',
+    'Sociology',
+    'Other',
+  ],
+  MBBS: ['General medicine', 'Surgery', 'Pediatrics', 'Other'],
+  BDS: ['Oral surgery', 'Orthodontics', 'Other'],
   Nursing: ['Adult nursing', 'Pediatrics', 'Community health', 'Other'],
   'B.Pharm': ['Pharmaceutics', 'Pharmacology', 'Clinical pharmacy', 'Other'],
   'M.Pharm': ['Pharmaceutics', 'Pharmacology', 'Clinical pharmacy', 'Other'],
@@ -77,14 +195,19 @@ const specializations: Record<string, string[]> = {
   'M.Ed': ['Primary education', 'Secondary education', 'Educational leadership', 'Other'],
 };
 
-const genericSuggestions = ['Reading and research', 'Core concepts', 'Applied practice', 'Writing and reflection'];
+const genericSuggestions = [
+  'Reading and research',
+  'Core concepts',
+  'Applied practice',
+  'Writing and reflection',
+];
 const subjectTemplates: Record<string, string[]> = {
   'B.Tech': ['Programming fundamentals', 'Mathematics', 'Engineering foundations'],
   BE: ['Programming fundamentals', 'Mathematics', 'Engineering foundations'],
   'B.Sc Engineering': ['Programming fundamentals', 'Mathematics', 'Engineering foundations'],
   BCA: ['Programming fundamentals', 'Database systems', 'Computer networks'],
   'B.Sc Computer Science': ['Programming fundamentals', 'Discrete mathematics', 'Computer systems'],
-  'MCA': ['Software engineering', 'Database systems', 'Distributed computing'],
+  MCA: ['Software engineering', 'Database systems', 'Distributed computing'],
   'M.Sc Computer Science': ['Software systems', 'Research methods', 'Advanced computing'],
   BBA: ['Accounting', 'Economics', 'Management foundations'],
   MBA: ['Strategy', 'Finance', 'Organizational behavior'],
@@ -95,9 +218,17 @@ const subjectTemplates: Record<string, string[]> = {
 };
 
 const emptyProfile: Profile = {
-  educationLevel: 'undergraduate', course: '', specialization: '', institution: '', courseStartYear: '',
-  currentYear: '', academicSystem: 'semester', currentTerm: '', courseDurationYears: '',
-  customAcademicDetails: '', subjectNames: [],
+  educationLevel: 'undergraduate',
+  course: '',
+  specialization: '',
+  institution: '',
+  courseStartYear: '',
+  currentYear: '',
+  academicSystem: 'semester',
+  currentTerm: '',
+  courseDurationYears: '',
+  customAcademicDetails: '',
+  subjectNames: [],
 };
 
 function normalizeLoadedProfile(profile: SavedProfile): Profile {
@@ -116,7 +247,13 @@ function normalizeLoadedProfile(profile: SavedProfile): Profile {
   };
 }
 
-export function OnboardingPage({ onLogout, onComplete }: { onLogout: () => void; onComplete: () => Promise<void> }) {
+export function OnboardingPage({
+  onLogout,
+  onComplete,
+}: {
+  onLogout: () => void;
+  onComplete: () => Promise<void>;
+}) {
   const navigate = useNavigate();
   const [profile, setProfile] = useState<Profile>(emptyProfile);
   const [step, setStep] = useState(0);
@@ -135,8 +272,13 @@ export function OnboardingPage({ onLogout, onComplete }: { onLogout: () => void;
     setLoadError('');
     try {
       const response = await fetch(`${API_BASE_URL}/profile`, { credentials: 'include' });
-      const payload = (await response.json()) as { success?: boolean; data?: SavedProfile | null; message?: string };
-      if (!response.ok || !payload.success) throw new Error(payload.message ?? 'Education profile could not be loaded.');
+      const payload = (await response.json()) as {
+        success?: boolean;
+        data?: SavedProfile | null;
+        message?: string;
+      };
+      if (!response.ok || !payload.success)
+        throw new Error(payload.message ?? 'Education profile could not be loaded.');
       if (payload.data) {
         setProfile(normalizeLoadedProfile(payload.data));
         setProfileWasComplete(payload.data.onboardingComplete);
@@ -145,22 +287,37 @@ export function OnboardingPage({ onLogout, onComplete }: { onLogout: () => void;
         }
       }
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : 'Education profile could not be loaded.');
+      setLoadError(
+        error instanceof Error ? error.message : 'Education profile could not be loaded.',
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { void loadProfile(); }, []);
+  useEffect(() => {
+    void loadProfile();
+  }, []);
 
-  const courseOptions = useMemo(() => coursesByLevel[profile.educationLevel], [profile.educationLevel]);
-  const specializationOptions = useMemo(() => specializations[profile.course] ?? [], [profile.course]);
-  const filteredCourses = courseOptions.filter((course) => course.toLocaleLowerCase().includes(courseSearch.toLocaleLowerCase()));
-  const filteredSpecializations = specializationOptions.filter((item) => item.toLocaleLowerCase().includes(specializationSearch.toLocaleLowerCase()));
+  const courseOptions = useMemo(
+    () => coursesByLevel[profile.educationLevel],
+    [profile.educationLevel],
+  );
+  const specializationOptions = useMemo(
+    () => specializations[profile.course] ?? [],
+    [profile.course],
+  );
+  const filteredCourses = courseOptions.filter((course) =>
+    course.toLocaleLowerCase().includes(courseSearch.toLocaleLowerCase()),
+  );
+  const filteredSpecializations = specializationOptions.filter((item) =>
+    item.toLocaleLowerCase().includes(specializationSearch.toLocaleLowerCase()),
+  );
   const subjectSuggestions = subjectTemplates[profile.course] ?? genericSuggestions;
   const stepTitles = ['Education level', 'Course', 'Academic details', 'Subjects', 'Review'];
 
-  const update = <K extends keyof Profile>(key: K, value: Profile[K]) => setProfile((current) => ({ ...current, [key]: value }));
+  const update = <K extends keyof Profile>(key: K, value: Profile[K]) =>
+    setProfile((current) => ({ ...current, [key]: value }));
 
   const chooseCourse = (course: string) => {
     if (course === 'Other / Custom') {
@@ -175,7 +332,13 @@ export function OnboardingPage({ onLogout, onComplete }: { onLogout: () => void;
 
   const addSubject = (name: string) => {
     const normalized = name.trim();
-    if (!normalized || profile.subjectNames.some((subject) => subject.toLocaleLowerCase() === normalized.toLocaleLowerCase())) return;
+    if (
+      !normalized ||
+      profile.subjectNames.some(
+        (subject) => subject.toLocaleLowerCase() === normalized.toLocaleLowerCase(),
+      )
+    )
+      return;
     update('subjectNames', [...profile.subjectNames, normalized]);
   };
 
@@ -196,17 +359,22 @@ export function OnboardingPage({ onLogout, onComplete }: { onLogout: () => void;
           currentYear: profile.currentYear || null,
           academicSystem: profile.academicSystem,
           currentTerm: profile.currentTerm || null,
-          courseDurationYears: profile.courseDurationYears ? Number(profile.courseDurationYears) : null,
+          courseDurationYears: profile.courseDurationYears
+            ? Number(profile.courseDurationYears)
+            : null,
           customAcademicDetails: profile.customAcademicDetails || null,
           subjectNames: profile.subjectNames,
         }),
       });
       const payload = (await response.json()) as { success?: boolean; message?: string };
-      if (!response.ok || !payload.success) throw new Error(payload.message ?? 'Education profile could not be saved.');
+      if (!response.ok || !payload.success)
+        throw new Error(payload.message ?? 'Education profile could not be saved.');
       await onComplete();
       navigate('/', { replace: true });
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Education profile could not be saved.');
+      setSaveError(
+        error instanceof Error ? error.message : 'Education profile could not be saved.',
+      );
     } finally {
       setSaving(false);
     }
@@ -217,7 +385,11 @@ export function OnboardingPage({ onLogout, onComplete }: { onLogout: () => void;
       setSaveError('Choose a course or enter a custom course name.');
       return;
     }
-    if (step === 2 && profile.academicSystem === 'custom' && !profile.customAcademicDetails.trim()) {
+    if (
+      step === 2 &&
+      profile.academicSystem === 'custom' &&
+      !profile.customAcademicDetails.trim()
+    ) {
       setSaveError('Describe your academic structure or choose another structure.');
       return;
     }
@@ -229,8 +401,28 @@ export function OnboardingPage({ onLogout, onComplete }: { onLogout: () => void;
     setStep((current) => Math.min(current + 1, 4));
   };
 
-  if (loading) return <main className="page-content"><section className="onboarding-card"><div className="onboarding-skeleton" role="status">Loading your education profile…</div></section></main>;
-  if (loadError) return <main className="page-content"><section className="onboarding-card" role="alert"><h1>Profile unavailable</h1><p>{loadError}</p><button className="btn btn-primary" type="button" onClick={() => void loadProfile()}>Try again</button></section></main>;
+  if (loading)
+    return (
+      <main className="page-content">
+        <section className="onboarding-card">
+          <div className="onboarding-skeleton" role="status">
+            Loading your education profile…
+          </div>
+        </section>
+      </main>
+    );
+  if (loadError)
+    return (
+      <main className="page-content">
+        <section className="onboarding-card" role="alert">
+          <h1>Profile unavailable</h1>
+          <p>{loadError}</p>
+          <button className="btn btn-primary" type="button" onClick={() => void loadProfile()}>
+            Try again
+          </button>
+        </section>
+      </main>
+    );
 
   return (
     <main className="page-content onboarding-page">
@@ -241,49 +433,382 @@ export function OnboardingPage({ onLogout, onComplete }: { onLogout: () => void;
           <p>Set up your course once. You can adjust it later in your profile.</p>
         </div>
         <ol className="onboarding-progress" aria-label="Setup progress">
-          {stepTitles.map((title, index) => <li key={title} className={index === step ? 'current' : index < step ? 'complete' : ''}><span>{index < step ? '✓' : index + 1}</span><small>{title}</small></li>)}
+          {stepTitles.map((title, index) => (
+            <li key={title} className={index === step ? 'current' : index < step ? 'complete' : ''}>
+              <span>{index < step ? '✓' : index + 1}</span>
+              <small>{title}</small>
+            </li>
+          ))}
         </ol>
 
         <div className="onboarding-step" key={step}>
-          {step === 0 ? <>
-            <h2>Where are you in your learning?</h2>
-            <p className="onboarding-help">Choose the closest fit. You can use custom details in the next steps.</p>
-            <div className="onboarding-choice-grid">{levels.map((level) => <button type="button" key={level.id} className={`onboarding-choice ${profile.educationLevel === level.id ? 'selected' : ''}`} aria-pressed={profile.educationLevel === level.id} onClick={() => { update('educationLevel', level.id); update('course', ''); update('specialization', ''); }}><strong>{level.label}</strong><small>{level.note}</small></button>)}</div>
-          </> : null}
+          {step === 0 ? (
+            <>
+              <h2>Where are you in your learning?</h2>
+              <p className="onboarding-help">
+                Choose the closest fit. You can use custom details in the next steps.
+              </p>
+              <div className="onboarding-choice-grid">
+                {levels.map((level) => (
+                  <button
+                    type="button"
+                    key={level.id}
+                    className={`onboarding-choice ${profile.educationLevel === level.id ? 'selected' : ''}`}
+                    aria-pressed={profile.educationLevel === level.id}
+                    onClick={() => {
+                      update('educationLevel', level.id);
+                      update('course', '');
+                      update('specialization', '');
+                    }}
+                  >
+                    <strong>{level.label}</strong>
+                    <small>{level.note}</small>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
 
-          {step === 1 ? <>
-            <h2>What are you studying?</h2>
-            <p className="onboarding-help">Search the catalogue or choose “Other / Custom” to enter a program not listed.</p>
-            <label className="field-label">Course<input type="search" value={courseSearch} onChange={(event) => setCourseSearch(event.target.value)} placeholder="Search courses" /></label>
-            <div className="onboarding-option-list">{filteredCourses.map((course) => <button type="button" key={course} className={profile.course === course ? 'selected' : ''} onClick={() => chooseCourse(course)}>{course}</button>)}</div>
-            {courseOptions.includes('Other / Custom') ? <label className="field-label">Custom course<input value={customCourse} onChange={(event) => { setCustomCourse(event.target.value); update('course', event.target.value); }} maxLength={120} placeholder="Enter your course or program" /></label> : null}
-            {specializationOptions.length > 0 ? <><label className="field-label">Specialization<input type="search" value={specializationSearch} onChange={(event) => setSpecializationSearch(event.target.value)} placeholder="Search specializations" /></label><div className="onboarding-option-list">{filteredSpecializations.map((item) => <button type="button" key={item} className={profile.specialization === item ? 'selected' : ''} onClick={() => update('specialization', item)}>{item}</button>)}</div>{profile.specialization === 'Other' ? <label className="field-label">Custom specialization<input value={specializationSearch} onChange={(event) => { setSpecializationSearch(event.target.value); update('specialization', event.target.value); }} maxLength={120} placeholder="Enter a specialization" /></label> : null}</> : null}
-            {profile.course ? <p className="onboarding-selected">Selected: <strong>{profile.course}{profile.specialization ? ` · ${profile.specialization}` : ''}</strong></p> : null}
-          </> : null}
+          {step === 1 ? (
+            <>
+              <h2>What are you studying?</h2>
+              <p className="onboarding-help">
+                Search the catalogue or choose “Other / Custom” to enter a program not listed.
+              </p>
+              <label className="field-label">
+                Course
+                <input
+                  type="search"
+                  value={courseSearch}
+                  onChange={(event) => setCourseSearch(event.target.value)}
+                  placeholder="Search courses"
+                />
+              </label>
+              <div className="onboarding-option-list">
+                {filteredCourses.map((course) => (
+                  <button
+                    type="button"
+                    key={course}
+                    className={profile.course === course ? 'selected' : ''}
+                    onClick={() => chooseCourse(course)}
+                  >
+                    {course}
+                  </button>
+                ))}
+              </div>
+              {courseOptions.includes('Other / Custom') ? (
+                <label className="field-label">
+                  Custom course
+                  <input
+                    value={customCourse}
+                    onChange={(event) => {
+                      setCustomCourse(event.target.value);
+                      update('course', event.target.value);
+                    }}
+                    maxLength={120}
+                    placeholder="Enter your course or program"
+                  />
+                </label>
+              ) : null}
+              {specializationOptions.length > 0 ? (
+                <>
+                  <label className="field-label">
+                    Specialization
+                    <input
+                      type="search"
+                      value={specializationSearch}
+                      onChange={(event) => setSpecializationSearch(event.target.value)}
+                      placeholder="Search specializations"
+                    />
+                  </label>
+                  <div className="onboarding-option-list">
+                    {filteredSpecializations.map((item) => (
+                      <button
+                        type="button"
+                        key={item}
+                        className={profile.specialization === item ? 'selected' : ''}
+                        onClick={() => update('specialization', item)}
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                  {profile.specialization === 'Other' ? (
+                    <label className="field-label">
+                      Custom specialization
+                      <input
+                        value={specializationSearch}
+                        onChange={(event) => {
+                          setSpecializationSearch(event.target.value);
+                          update('specialization', event.target.value);
+                        }}
+                        maxLength={120}
+                        placeholder="Enter a specialization"
+                      />
+                    </label>
+                  ) : null}
+                </>
+              ) : null}
+              {profile.course ? (
+                <p className="onboarding-selected">
+                  Selected:{' '}
+                  <strong>
+                    {profile.course}
+                    {profile.specialization ? ` · ${profile.specialization}` : ''}
+                  </strong>
+                </p>
+              ) : null}
+            </>
+          ) : null}
 
-          {step === 2 ? <>
-            <h2>Add academic details if they help</h2>
-            <p className="onboarding-help">These are optional. Not every program follows semesters or a fixed duration.</p>
-            <div className="onboarding-form-grid"><label className="field-label">Institution / university (optional)<input value={profile.institution} onChange={(event) => update('institution', event.target.value)} maxLength={200} /></label><label className="field-label">Course start year (optional)<input type="number" min="1900" max={new Date().getFullYear() + 10} value={profile.courseStartYear} onChange={(event) => update('courseStartYear', event.target.value)} /></label><label className="field-label">Academic structure<select value={profile.academicSystem} onChange={(event) => update('academicSystem', event.target.value as AcademicSystem)}><option value="grade">School grades</option><option value="year">Annual years</option><option value="semester">Semesters</option><option value="term">Terms</option><option value="custom">Custom structure</option></select></label><label className="field-label">Current grade / year / semester (optional)<input value={profile.currentYear} onChange={(event) => update('currentYear', event.target.value)} maxLength={40} placeholder={profile.academicSystem === 'grade' ? 'e.g. Grade 11' : profile.academicSystem === 'semester' ? 'e.g. Year 2, Semester 1' : 'e.g. Year 2'} /></label><label className="field-label">Academic term (optional)<input value={profile.currentTerm} onChange={(event) => update('currentTerm', event.target.value)} maxLength={60} placeholder="e.g. Fall 2026" /></label><label className="field-label">Program duration in years (optional)<input type="number" min="0.5" max="20" step="0.5" value={profile.courseDurationYears} onChange={(event) => update('courseDurationYears', event.target.value)} /></label>{profile.academicSystem === 'custom' ? <label className="field-label">Describe your academic structure<input value={profile.customAcademicDetails} onChange={(event) => update('customAcademicDetails', event.target.value)} maxLength={120} /></label> : null}</div>
-          </> : null}
+          {step === 2 ? (
+            <>
+              <h2>Add academic details if they help</h2>
+              <p className="onboarding-help">
+                These are optional. Not every program follows semesters or a fixed duration.
+              </p>
+              <div className="onboarding-form-grid">
+                <label className="field-label">
+                  Institution / university (optional)
+                  <input
+                    value={profile.institution}
+                    onChange={(event) => update('institution', event.target.value)}
+                    maxLength={200}
+                  />
+                </label>
+                <label className="field-label">
+                  Course start year (optional)
+                  <input
+                    type="number"
+                    min="1900"
+                    max={new Date().getFullYear() + 10}
+                    value={profile.courseStartYear}
+                    onChange={(event) => update('courseStartYear', event.target.value)}
+                  />
+                </label>
+                <label className="field-label">
+                  Academic structure
+                  <select
+                    value={profile.academicSystem}
+                    onChange={(event) =>
+                      update('academicSystem', event.target.value as AcademicSystem)
+                    }
+                  >
+                    <option value="grade">School grades</option>
+                    <option value="year">Annual years</option>
+                    <option value="semester">Semesters</option>
+                    <option value="term">Terms</option>
+                    <option value="custom">Custom structure</option>
+                  </select>
+                </label>
+                <label className="field-label">
+                  Current grade / year / semester (optional)
+                  <input
+                    value={profile.currentYear}
+                    onChange={(event) => update('currentYear', event.target.value)}
+                    maxLength={40}
+                    placeholder={
+                      profile.academicSystem === 'grade'
+                        ? 'e.g. Grade 11'
+                        : profile.academicSystem === 'semester'
+                          ? 'e.g. Year 2, Semester 1'
+                          : 'e.g. Year 2'
+                    }
+                  />
+                </label>
+                <label className="field-label">
+                  Academic term (optional)
+                  <input
+                    value={profile.currentTerm}
+                    onChange={(event) => update('currentTerm', event.target.value)}
+                    maxLength={60}
+                    placeholder="e.g. Fall 2026"
+                  />
+                </label>
+                <label className="field-label">
+                  Program duration in years (optional)
+                  <input
+                    type="number"
+                    min="0.5"
+                    max="20"
+                    step="0.5"
+                    value={profile.courseDurationYears}
+                    onChange={(event) => update('courseDurationYears', event.target.value)}
+                  />
+                </label>
+                {profile.academicSystem === 'custom' ? (
+                  <label className="field-label">
+                    Describe your academic structure
+                    <input
+                      value={profile.customAcademicDetails}
+                      onChange={(event) => update('customAcademicDetails', event.target.value)}
+                      maxLength={120}
+                    />
+                  </label>
+                ) : null}
+              </div>
+            </>
+          ) : null}
 
-          {step === 3 ? <>
-            <h2>Choose your subjects</h2>
-            <p className="onboarding-help">Suggestions are a starting point, not an official syllabus. Add your own if they do not match your institution.</p>
-            <div className="onboarding-suggestions"><p className="eyebrow">Suggestions for {profile.course || 'your course'}</p><div className="onboarding-chip-list">{subjectSuggestions.map((subject) => <button type="button" key={subject} className={profile.subjectNames.includes(subject) ? 'selected' : ''} aria-pressed={profile.subjectNames.includes(subject)} onClick={() => profile.subjectNames.includes(subject) ? update('subjectNames', profile.subjectNames.filter((name) => name !== subject)) : addSubject(subject)}>{subject}</button>)}</div></div>
-            <form className="onboarding-add-subject" onSubmit={(event) => { event.preventDefault(); addSubject(customSubject); setCustomSubject(''); }}><label className="field-label">Add a custom subject<input value={customSubject} onChange={(event) => setCustomSubject(event.target.value)} maxLength={100} placeholder="e.g. Organic chemistry" /></label><button type="submit" className="btn btn-secondary">Add subject</button></form>
-            <div className="onboarding-selected-subjects"><p className="eyebrow">Selected ({profile.subjectNames.length})</p>{profile.subjectNames.length ? profile.subjectNames.map((subject) => <div key={subject}><span>{subject}</span><button type="button" aria-label={`Remove ${subject}`} onClick={() => update('subjectNames', profile.subjectNames.filter((name) => name !== subject))}>Remove</button></div>) : <p>No subjects selected yet.</p>}</div>
-          </> : null}
+          {step === 3 ? (
+            <>
+              <h2>Choose your subjects</h2>
+              <p className="onboarding-help">
+                Suggestions are a starting point, not an official syllabus. Add your own if they do
+                not match your institution.
+              </p>
+              <div className="onboarding-suggestions">
+                <p className="eyebrow">Suggestions for {profile.course || 'your course'}</p>
+                <div className="onboarding-chip-list">
+                  {subjectSuggestions.map((subject) => (
+                    <button
+                      type="button"
+                      key={subject}
+                      className={profile.subjectNames.includes(subject) ? 'selected' : ''}
+                      aria-pressed={profile.subjectNames.includes(subject)}
+                      onClick={() =>
+                        profile.subjectNames.includes(subject)
+                          ? update(
+                              'subjectNames',
+                              profile.subjectNames.filter((name) => name !== subject),
+                            )
+                          : addSubject(subject)
+                      }
+                    >
+                      {subject}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <form
+                className="onboarding-add-subject"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  addSubject(customSubject);
+                  setCustomSubject('');
+                }}
+              >
+                <label className="field-label">
+                  Add a custom subject
+                  <input
+                    value={customSubject}
+                    onChange={(event) => setCustomSubject(event.target.value)}
+                    maxLength={100}
+                    placeholder="e.g. Organic chemistry"
+                  />
+                </label>
+                <button type="submit" className="btn btn-secondary">
+                  Add subject
+                </button>
+              </form>
+              <div className="onboarding-selected-subjects">
+                <p className="eyebrow">Selected ({profile.subjectNames.length})</p>
+                {profile.subjectNames.length ? (
+                  profile.subjectNames.map((subject) => (
+                    <div key={subject}>
+                      <span>{subject}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${subject}`}
+                        onClick={() =>
+                          update(
+                            'subjectNames',
+                            profile.subjectNames.filter((name) => name !== subject),
+                          )
+                        }
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))
+                ) : (
+                  <p>No subjects selected yet.</p>
+                )}
+              </div>
+            </>
+          ) : null}
 
-          {step === 4 ? <>
-            <h2>Review your setup</h2>
-            <p className="onboarding-help">You can go back to change anything before saving.</p>
-            <dl className="onboarding-review"><div><dt>Education level</dt><dd>{levels.find((level) => level.id === profile.educationLevel)?.label}</dd></div><div><dt>Course</dt><dd>{profile.course}{profile.specialization ? ` · ${profile.specialization}` : ''}</dd></div><div><dt>Institution</dt><dd>{profile.institution || 'Not provided'}</dd></div><div><dt>Academic details</dt><dd>{[profile.currentYear, profile.currentTerm, profile.customAcademicDetails].filter(Boolean).join(' · ') || 'Not provided'}</dd></div><div><dt>Subjects</dt><dd>{profile.subjectNames.join(', ')}</dd></div></dl>
-          </> : null}
+          {step === 4 ? (
+            <>
+              <h2>Review your setup</h2>
+              <p className="onboarding-help">You can go back to change anything before saving.</p>
+              <dl className="onboarding-review">
+                <div>
+                  <dt>Education level</dt>
+                  <dd>{levels.find((level) => level.id === profile.educationLevel)?.label}</dd>
+                </div>
+                <div>
+                  <dt>Course</dt>
+                  <dd>
+                    {profile.course}
+                    {profile.specialization ? ` · ${profile.specialization}` : ''}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Institution</dt>
+                  <dd>{profile.institution || 'Not provided'}</dd>
+                </div>
+                <div>
+                  <dt>Academic details</dt>
+                  <dd>
+                    {[profile.currentYear, profile.currentTerm, profile.customAcademicDetails]
+                      .filter(Boolean)
+                      .join(' · ') || 'Not provided'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Subjects</dt>
+                  <dd>{profile.subjectNames.join(', ')}</dd>
+                </div>
+              </dl>
+            </>
+          ) : null}
         </div>
 
-        {saveError ? <p className="onboarding-error" role="alert">{saveError}</p> : null}
-        <div className="onboarding-actions">{profileWasComplete ? <Link to="/" className="onboarding-skip">Cancel</Link> : <button type="button" className="onboarding-skip" onClick={onLogout}>Sign out</button>}<div>{step > 0 ? <button type="button" className="btn btn-secondary" onClick={() => { setSaveError(''); setStep((current) => Math.max(0, current - 1)); }}>Back</button> : null}{step < 4 ? <button type="button" className="btn btn-primary" onClick={continueStep}>Continue</button> : <button type="button" className="btn btn-primary" disabled={saving || !profile.course || profile.subjectNames.length === 0} onClick={() => void save()}>{saving ? 'Saving…' : 'Finish setup'}</button>}</div></div>
+        {saveError ? (
+          <p className="onboarding-error" role="alert">
+            {saveError}
+          </p>
+        ) : null}
+        <div className="onboarding-actions">
+          {profileWasComplete ? (
+            <Link to="/" className="onboarding-skip">
+              Cancel
+            </Link>
+          ) : (
+            <button type="button" className="onboarding-skip" onClick={onLogout}>
+              Sign out
+            </button>
+          )}
+          <div>
+            {step > 0 ? (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setSaveError('');
+                  setStep((current) => Math.max(0, current - 1));
+                }}
+              >
+                Back
+              </button>
+            ) : null}
+            {step < 4 ? (
+              <button type="button" className="btn btn-primary" onClick={continueStep}>
+                Continue
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={saving || !profile.course || profile.subjectNames.length === 0}
+                onClick={() => void save()}
+              >
+                {saving ? 'Saving…' : 'Finish setup'}
+              </button>
+            )}
+          </div>
+        </div>
       </section>
     </main>
   );
