@@ -1,5 +1,4 @@
 import { useRef, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
 import type { NavItem } from '../../app/App';
 import { IconButton } from '../ui/IconButton';
 import { ThemeToggle } from '../ui/ThemeToggle';
@@ -38,17 +37,7 @@ export function AppShell({
     navigationTrigger.current?.focus({ preventScroll: true });
   };
 
-  const toggleNavigation = (trigger: HTMLButtonElement) => {
-    if (mobileOpen) {
-      closeNavigation();
-      return;
-    }
-
-    navigationTrigger.current = trigger;
-    // The sidebar is hidden until React commits the open state.
-    flushSync(() => onMobileOpenChange(true));
-    sidebar.current?.querySelector('button')?.focus({ preventScroll: true });
-  };
+  const firstNavigationItem = () => sidebar.current?.querySelector<HTMLButtonElement>('nav button');
 
   const account = useRef<HTMLDetailsElement>(null);
   const accountButton = useRef<HTMLElement>(null);
@@ -66,7 +55,12 @@ export function AppShell({
         className={`sidebar ${mobileOpen ? 'open' : ''}`}
         aria-label="Sidebar navigation"
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && mobileOpen) closeNavigation();
+          if (!mobileOpen) return;
+          if (event.key === 'Escape') closeNavigation();
+          if (event.key === 'Tab' && event.shiftKey && event.target === firstNavigationItem()) {
+            event.preventDefault();
+            navigationTrigger.current?.focus({ preventScroll: true });
+          }
         }}
       >
         <div className="brand-block">
@@ -126,11 +120,20 @@ export function AppShell({
             <IconButton
               label={mobileOpen ? 'Close navigation' : 'Open navigation'}
               className="mobile-menu-button"
-              onClick={(event) => toggleNavigation(event.currentTarget)}
+              onClick={(event) => {
+                navigationTrigger.current = event.currentTarget;
+                if (mobileOpen) closeNavigation();
+                else onMobileOpenChange(true);
+              }}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  if (!event.repeat) toggleNavigation(event.currentTarget);
+                if (!mobileOpen) return;
+                if (event.key === 'Escape') closeNavigation();
+                if (event.key === 'Tab' && !event.shiftKey) {
+                  const firstItem = firstNavigationItem();
+                  if (firstItem) {
+                    event.preventDefault();
+                    firstItem.focus({ preventScroll: true });
+                  }
                 }
               }}
               aria-controls="workspace-sidebar"
