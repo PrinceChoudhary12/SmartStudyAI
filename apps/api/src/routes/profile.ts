@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
+import { lockSubjectNames } from '../lib/subjects.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const profileRouter = Router();
@@ -15,10 +16,12 @@ const profileSchema = z
       'postgraduate',
       'doctoral',
       'professional',
+      'competitive_exam',
       'other',
     ]),
     course: z.string().trim().min(2).max(120),
     specialization: z.string().trim().max(120).optional().nullable(),
+    studyGoals: z.string().trim().max(500).optional().nullable(),
     institution: z.string().trim().max(200).optional().nullable(),
     courseStartYear: z
       .number()
@@ -58,6 +61,7 @@ function publicProfile(profile: {
   course: string;
   specialization: string | null;
   institution: string | null;
+  studyGoals: string | null;
   courseStartYear: number | null;
   currentYear: string | null;
   academicSystem: string;
@@ -73,6 +77,7 @@ function publicProfile(profile: {
     course: profile.course,
     specialization: profile.specialization,
     institution: profile.institution,
+    studyGoals: profile.studyGoals,
     courseStartYear: profile.courseStartYear,
     currentYear: profile.currentYear,
     academicSystem: profile.academicSystem,
@@ -101,6 +106,7 @@ profileRouter.put('/profile', async (req, res) => {
   }
 
   const profile = await prisma.$transaction(async (transaction) => {
+    await lockSubjectNames(transaction, req.user!.id);
     const saved = await transaction.educationProfile.upsert({
       where: { userId: req.user!.id },
       create: {

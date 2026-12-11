@@ -1,0 +1,211 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+const password = 'browser-test-password-2026';
+
+async function onboard(page: Page) {
+  const email = `browser-${randomUUID()}@example.test`;
+  await page.goto('/register');
+  await page.getByPlaceholder('Alex Student').fill('Browser Student');
+  await page.getByPlaceholder('student@example.com').fill(email);
+  await page.getByPlaceholder('At least 8 characters').fill(password);
+  await page.locator('button[type=submit]').click();
+  await expect(page.getByRole('heading', { name: 'Make this space yours' })).toBeVisible();
+
+  const next = () => page.getByRole('button', { name: 'Continue', exact: true }).click();
+
+  await page.getByRole('button', { name: /Competitive exam preparation/ }).click();
+  await next();
+  await page.getByPlaceholder('Enter your course or program').fill('Local Entrance Exam');
+  await page.getByPlaceholder('Enter a specialization').pressSequentially('Applied Logic');
+  await expect(page.getByPlaceholder('Enter a specialization')).toHaveValue('Applied Logic');
+  await next();
+  await next();
+  await page.getByRole('searchbox', { name: 'Search suggested subjects' }).fill('reading');
+  await expect(page.getByRole('button', { name: 'Reading and research' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Core concepts' })).toHaveCount(0);
+  await page.getByPlaceholder('e.g. Organic chemistry').fill('Applied Mathematics');
+  await page.getByRole('button', { name: 'Add subject' }).click();
+  await next();
+  await page.getByRole('button', { name: 'Finish setup' }).click();
+  await expect(page).toHaveURL('/');
+  return email;
+}
+
+function gameCard(page: Page, title: string) {
+  return page.locator('.gym-game-card').filter({ has: page.getByRole('heading', { name: title }) });
+}
+
+test('onboarding and Attention Scan persist across logout and login', async ({ page }) => {
+  const email = await onboard(page);
+  await page.goto('/brain-gym');
+  await expect(page.getByText('No saved score')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Hard', exact: true }).click();
+  const attention = gameCard(page, 'Attention Scan');
+  await attention.getByRole('button', { name: 'Play' }).click();
+  const options = page.getByRole('group', { name: 'Code choices' });
+  await expect(options.getByRole('button')).toHaveCount(8);
+  await page.getByRole('button', { name: 'Restart scan' }).click();
+  await expect(page.getByText('Round 1 of 8')).toBeVisible();
+  for (let index = 0; index < 8; index++) {
+    const target = await page.locator('.gym-instruction strong').innerText();
+    const choice = options.getByRole('button', { name: target, exact: true });
+    await choice.press('Enter');
+  }
+  await expect(page.getByText('Result saved to your history.')).toBeVisible();
+  await page.reload();
+  await expect(attention.getByText('800', { exact: true })).toBeVisible();
+
+  await page.locator('summary[aria-label^="Account for"]').click();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL('/login');
+  await page.getByPlaceholder('student@example.com').fill(email);
+  await page.getByPlaceholder('At least 8 characters').fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL('/');
+  await page.goto('/brain-gym');
+  await expect(attention.getByText('800', { exact: true })).toBeVisible();
+});
+
+test('signed-in routes fit four widths in both themes', async ({ page }) => {
+  await onboard(page);
+  await page.setViewportSize({ width: 375, height: 900 });
+  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  const menuToggle = page.getByRole('button', { name: 'Open navigation', exact: true });
+  await menuToggle.press('Enter');
+  await expect(
+    page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button').first(),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menuToggle).toBeFocused();
+
+  const routes = [
+    '/',
+    '/subjects',
+    '/study',
+    '/planner',
+    '/mood',
+    '/quizzes',
+    '/flashcards',
+    '/brain-gym',
+    '/assistant',
+    '/profile',
+    '/settings',
+    '/setup',
+  ];
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+    for (const width of [375, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const route of routes) {
+        await page.goto(route);
+        await expect(page.locator('.app-shell')).toHaveClass(new RegExp(theme));
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), {
+            message: `${theme} ${width}px ${route} should fit the viewport`,
+          })
+          .toBe(true);
+        await page.keyboard.press('Tab');
+        expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY');
+      }
+    }
+    for (const route of routes) {
+      await page.goto(route);
+      await expect(page.locator('.app-shell')).toHaveClass(new RegExp(theme));
+      const axe = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .analyze();
+      expect
+        .soft(
+          axe.violations.map(({ id, nodes }) => ({
+            id,
+            targets: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })),
+          })),
+          `${theme} accessibility check on ${route}`,
+        )
+        .toEqual([]);
+    }
+  }
+});
+
+test('Memory Match, Number Sequence, and Reaction Test save completed games', async ({ page }) => {
+  await onboard(page);
+  await page.goto('/brain-gym');
+  const play = (name: string) => gameCard(page, name).getByRole('button', { name: 'Play' }).click();
+  const saved = () => expect(page.getByText('Result saved to your history.')).toBeVisible();
+
+  await play('Memory Match');
+  await page.getByRole('button', { name: 'Restart game' }).click();
+  const cards = page.locator('.memory-card');
+  await expect(cards).toHaveCount(12);
+  for (let first = 0; first < 12; first++) {
+    if ((await cards.nth(first).getAttribute('aria-pressed')) === 'true') continue;
+    for (let second = first + 1; second < 12; second++) {
+      if ((await cards.nth(second).getAttribute('aria-pressed')) === 'true') continue;
+      await cards.nth(first).click();
+      await cards.nth(second).click();
+      if ((await cards.nth(first).getAttribute('class'))?.includes('matched')) break;
+      await expect(cards.nth(first)).toHaveAttribute('aria-pressed', 'false');
+    }
+  }
+  await expect(page.getByText('All pairs found')).toBeVisible();
+  await saved();
+  await page.getByRole('button', { name: 'Back to Brain Gym' }).click();
+
+  await play('Number Sequence');
+  await page.getByRole('button', { name: 'Restart puzzle' }).click();
+  const choices = page.getByRole('group', { name: 'Answer choices' });
+  for (let round = 0; round < 5; round++) {
+    const sequence = (
+      await page.locator('.puzzle-sequence span:not(.puzzle-question)').allTextContents()
+    ).map(Number);
+    const answer = sequence.at(-1)! + sequence[1] - sequence[0];
+    if (round === 0) {
+      await choices
+        .getByRole('button')
+        .filter({ hasNotText: new RegExp(`^${answer}$`) })
+        .first()
+        .click();
+      await expect(page.getByText(/Not quite/)).toBeVisible();
+    }
+    await choices.getByRole('button', { name: String(answer), exact: true }).click();
+  }
+  await saved();
+  await page.getByRole('button', { name: 'Back to Brain Gym' }).click();
+
+  await play('Reaction Test');
+  await page.clock.install();
+  await page.getByRole('button', { name: 'Start test', exact: true }).click();
+  await page.getByRole('button', { name: 'Wait…' }).click();
+  await expect(page.getByText(/That click was before the signal/)).toBeVisible();
+  await page.getByRole('button', { name: 'Restart test' }).click();
+  await page.getByRole('button', { name: 'Start test', exact: true }).click();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Reflect.deleteProperty(document, 'hidden');
+  });
+  await expect(page.getByText('Test interrupted. Start a new attempt.')).toBeVisible();
+
+  for (let round = 0; round < 5; round++) {
+    await page
+      .getByRole('button', { name: round === 0 ? 'Start test' : 'Next signal', exact: true })
+      .click();
+    for (
+      let step = 0;
+      step < 30 && !(await page.getByRole('button', { name: 'NOW', exact: true }).count());
+      step++
+    ) {
+      await page.clock.runFor(180);
+    }
+    await page.clock.runFor(140);
+    await page.getByRole('button', { name: 'NOW', exact: true }).click();
+  }
+  await expect(page.getByText('Five signals completed')).toBeVisible();
+  await saved();
+  await page.reload();
+  for (const game of ['Memory Match', 'Number Sequence', 'Reaction Test']) {
+    await expect(gameCard(page, game).getByText(/Best · Easy/)).toBeVisible();
+  }
+});

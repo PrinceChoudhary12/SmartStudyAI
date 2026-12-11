@@ -8,6 +8,22 @@ on:
 jobs:
   quality:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/smartstudy_ci_test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: smartstudy_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Check out code
         uses: actions/checkout@v4
@@ -26,11 +42,33 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Audit locked dependencies
+        run: pnpm audit
+
+      - name: Validate and generate Prisma client
+        run: |
+          pnpm --dir apps/api exec prisma validate
+          pnpm --dir apps/api exec prisma generate
+
+      - name: Check formatting
+        run: pnpm format:check
+
       - name: Lint
         run: pnpm lint
 
       - name: Type-check
         run: pnpm typecheck
 
-      - name: Build
-        run: pnpm build
+      - name: Apply and verify migrations
+        run: |
+          pnpm --dir apps/api exec prisma migrate deploy
+          pnpm --dir apps/api exec prisma migrate status
+
+      - name: Build and test
+        run: pnpm test
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Browser and accessibility checks
+        run: pnpm test:browser

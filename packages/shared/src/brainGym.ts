@@ -1,5 +1,6 @@
 export type BrainGymDifficulty = 'easy' | 'medium' | 'hard';
-export type BrainGymGameType = 'memory_match' | 'number_puzzle' | 'reaction_test';
+export type BrainGymGameType =
+  'memory_match' | 'number_puzzle' | 'reaction_test' | 'attention_scan';
 
 export type MemoryCard = {
   id: string;
@@ -239,4 +240,22 @@ export function scoreReactionResult(reactionTimesMs: number[], falseStarts: numb
     accuracy: Math.round((reactionTimesMs.length / (reactionTimesMs.length + falseStarts)) * 100),
     averageMs,
   };
+}
+
+export const attentionRoundCount = 8;
+const attentionCodes = ['RX8', 'XR8', 'R8X', 'X8R', '8RX', '8XR', 'RR8', 'XX8'];
+
+export function createAttentionRounds(seed: number, difficulty: BrainGymDifficulty) {
+  const random = createSeededRandom(seed);
+  const optionCount = { easy: 4, medium: 6, hard: 8 }[difficulty];
+
+  return Array.from({ length: attentionRoundCount }, () => {
+    const options = shuffle(attentionCodes, random).slice(0, optionCount);
+    const answer = randomInt(random, 0, options.length - 1);
+    return { target: options[answer], options, answer };
+  });
+}
+
+export function scoreAttentionResult(correct: number) {
+  return { score: correct * 100, accuracy: Math.round((correct / attentionRoundCount) * 100) };
 }

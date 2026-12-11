@@ -119,12 +119,18 @@ pnpm --dir apps/api exec prisma migrate status
 
 ### v6 Brain Gym
 
-- `GET /api/brain-gym/results?limit=20` — list up to 50 results for the authenticated user
+- `GET /api/brain-gym/results?limit=20` — list up to 50 recent results and all-time personal bests for the authenticated user
 - `POST /api/brain-gym/results` — validate and persist a completed result; score and accuracy are calculated server-side
 - `GET /api/brain-gym/results/:id` — retrieve a result owned by the authenticated user
 
+Attention Scan uses eight rounds of similar character codes with four, six, or eight choices per round. The API replays the seeded board and scores the submitted selections. Brain Gym results remain private across all four games.
+
+Academic onboarding includes competitive-exam programmes, custom specializations, optional study goals and searchable general subject suggestions. Editing academic preferences preserves existing study records.
+
 ## Security notes
 
+- Production requires an explicit database URL, HTTPS origins and a unique signing secret.
+- Login and registration are rate-limited. Cross-origin writes from unapproved origins and malformed, compressed or oversized JSON are rejected.
 - passwords are stored only as bcrypt hashes
 - authentication tokens are issued server-side and stored in HTTP-only cookies
 - no auth token is stored in localStorage
@@ -136,16 +142,16 @@ pnpm --dir apps/api exec prisma migrate status
 ## Quality checks
 
 ```bash
-pnpm install
-pnpm format
+pnpm install --frozen-lockfile
 pnpm format:check
 pnpm lint
 pnpm typecheck
-pnpm test
 pnpm build
 pnpm --dir apps/api exec prisma validate
 pnpm --dir apps/api exec prisma migrate status
 ```
+
+For integration and browser verification, use an isolated database whose name ends in `_test`. The API suite deletes fixtures in that database. Follow the [setup guide](docs/setup.md#quality-checks) to apply migrations and run both suites.
 
 ## Git workflow
 

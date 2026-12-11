@@ -35,11 +35,15 @@
 - Brain Gym dashboard includes difficulty selection, real best scores, and private recent-result history
 - Memory Match supports three board sizes, seeded shuffle, move traces, mismatch locking, timer, completion, and restart
 - Number Sequence uses deterministic seeded puzzles, unique answer options, miss tracking, and completion scoring
-- Reaction Test uses randomized waits, false-start detection, monotonic timing, five valid attempts, and restart
+- Reaction Test uses randomized waits, false-start detection, monotonic timing, five valid attempts and restart. Switching away invalidates the in-progress attempt.
+- Attention Scan adds eight exact-match rounds at each difficulty with keyboard controls and server-scored persistence.
+- Competitive exam preparation, study goals, custom specializations and searchable subject suggestions extend the onboarding and edit flows.
+- The account menu groups profile, settings and logout. Dashboard practice summaries use saved quizzes, decks and Brain Gym personal bests.
 - Authenticated result endpoints are implemented at `GET/POST /api/brain-gym/results` and `GET /api/brain-gym/results/:id`
 - Additive migration: `20261017061936_add_v6_brain_gym_results`
-- API recomputes scores and verifies memory/puzzle traces; client-reported timing remains bounded but cannot be independently authenticated
-- Unit and API regression coverage has been added; full verification, commit, push, integration, and release are pending
+- The API replays Memory Match, Number Sequence and Attention Scan submissions. Reaction and elapsed timing are client-reported.
+- The additive Attention Scan, examination-preparation and study-goals migrations preserve existing records.
+- CI now provisions dedicated PostgreSQL, runs migrations and verifies browser flows with Playwright and axe.
 
 ## v5.0.0 release summary
 
@@ -53,7 +57,7 @@
 
 ## Remaining v6 tasks
 
-- finish full formatting, lint, typecheck, tests, builds, Prisma validation/generation/status, and diff checks
+- local release gates passed. Verify the pull request and integrated main branch through GitHub Actions
 - review the complete diff and secret scan
 - commit and push the verified feature branch
 - safely integrate into `main`, rerun final checks, and create/push the annotated `v6.0.0` tag only after success

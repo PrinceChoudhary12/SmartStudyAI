@@ -4,13 +4,21 @@ import { Link, useNavigate } from 'react-router-dom';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 
 type EducationLevel =
-  'school' | 'diploma' | 'undergraduate' | 'postgraduate' | 'doctoral' | 'professional' | 'other';
+  | 'school'
+  | 'diploma'
+  | 'undergraduate'
+  | 'postgraduate'
+  | 'doctoral'
+  | 'professional'
+  | 'competitive_exam'
+  | 'other';
 type AcademicSystem = 'grade' | 'year' | 'semester' | 'term' | 'custom';
 type Profile = {
   educationLevel: EducationLevel;
   course: string;
   specialization: string;
   institution: string;
+  studyGoals: string;
   courseStartYear: string;
   currentYear: string;
   academicSystem: AcademicSystem;
@@ -45,6 +53,11 @@ const levels: Array<{ id: EducationLevel; label: string; note: string }> = [
     id: 'professional',
     label: 'Professional / Vocational',
     note: 'Certifications and career training',
+  },
+  {
+    id: 'competitive_exam',
+    label: 'Competitive exam preparation',
+    note: 'Entrance, eligibility and recruitment exams',
   },
   { id: 'other', label: 'Other / Custom', note: 'Build your own academic structure' },
 ];
@@ -105,6 +118,7 @@ const coursesByLevel: Record<EducationLevel, string[]> = {
     'Apprenticeship',
     'Other / Custom',
   ],
+  competitive_exam: ['JEE', 'NEET', 'GATE', 'CAT', 'UPSC', 'Other / Custom'],
   other: ['Other / Custom'],
 };
 
@@ -222,6 +236,7 @@ const emptyProfile: Profile = {
   course: '',
   specialization: '',
   institution: '',
+  studyGoals: '',
   courseStartYear: '',
   currentYear: '',
   academicSystem: 'semester',
@@ -237,6 +252,7 @@ function normalizeLoadedProfile(profile: SavedProfile): Profile {
     course: profile.course,
     specialization: profile.specialization ?? '',
     institution: profile.institution ?? '',
+    studyGoals: profile.studyGoals ?? '',
     courseStartYear: profile.courseStartYear?.toString() ?? '',
     currentYear: profile.currentYear ?? '',
     academicSystem: profile.academicSystem,
@@ -258,6 +274,7 @@ export function OnboardingPage({
   const [profile, setProfile] = useState<Profile>(emptyProfile);
   const [step, setStep] = useState(0);
   const [courseSearch, setCourseSearch] = useState('');
+  const [subjectSearch, setSubjectSearch] = useState('');
   const [specializationSearch, setSpecializationSearch] = useState('');
   const [customCourse, setCustomCourse] = useState('');
   const [customSubject, setCustomSubject] = useState('');
@@ -310,10 +327,14 @@ export function OnboardingPage({
   const filteredCourses = courseOptions.filter((course) =>
     course.toLocaleLowerCase().includes(courseSearch.toLocaleLowerCase()),
   );
-  const filteredSpecializations = specializationOptions.filter((item) =>
-    item.toLocaleLowerCase().includes(specializationSearch.toLocaleLowerCase()),
+  const filteredSpecializations = specializationOptions.filter(
+    (item) =>
+      item !== 'Other' &&
+      item.toLocaleLowerCase().includes(specializationSearch.toLocaleLowerCase()),
   );
-  const subjectSuggestions = subjectTemplates[profile.course] ?? genericSuggestions;
+  const subjectSuggestions = (subjectTemplates[profile.course] ?? genericSuggestions).filter(
+    (subject) => subject.toLocaleLowerCase().includes(subjectSearch.trim().toLocaleLowerCase()),
+  );
   const stepTitles = ['Education level', 'Course', 'Academic details', 'Subjects', 'Review'];
 
   const update = <K extends keyof Profile>(key: K, value: Profile[K]) =>
@@ -353,8 +374,10 @@ export function OnboardingPage({
         body: JSON.stringify({
           educationLevel: profile.educationLevel,
           course: profile.course,
-          specialization: profile.specialization || null,
+          specialization:
+            profile.specialization === 'Other' ? null : profile.specialization.trim() || null,
           institution: profile.institution || null,
+          studyGoals: profile.studyGoals.trim() || null,
           courseStartYear: profile.courseStartYear ? Number(profile.courseStartYear) : null,
           currentYear: profile.currentYear || null,
           academicSystem: profile.academicSystem,
@@ -403,38 +426,42 @@ export function OnboardingPage({
 
   if (loading)
     return (
-      <main className="page-content">
+      <div className="onboarding-page">
         <section className="onboarding-card">
           <div className="onboarding-skeleton" role="status">
             Loading your education profile…
           </div>
         </section>
-      </main>
+      </div>
     );
   if (loadError)
     return (
-      <main className="page-content">
+      <div className="onboarding-page">
         <section className="onboarding-card" role="alert">
-          <h1>Profile unavailable</h1>
+          <h2>Profile unavailable</h2>
           <p>{loadError}</p>
           <button className="btn btn-primary" type="button" onClick={() => void loadProfile()}>
             Try again
           </button>
         </section>
-      </main>
+      </div>
     );
 
   return (
-    <main className="page-content onboarding-page">
+    <div className="onboarding-page">
       <section className="onboarding-card" aria-labelledby="onboarding-title">
         <div className="onboarding-heading">
           <p className="eyebrow accent">Your study profile</p>
-          <h1 id="onboarding-title">Make this space yours</h1>
+          <h2 id="onboarding-title">Make this space yours</h2>
           <p>Set up your course once. You can adjust it later in your profile.</p>
         </div>
         <ol className="onboarding-progress" aria-label="Setup progress">
           {stepTitles.map((title, index) => (
-            <li key={title} className={index === step ? 'current' : index < step ? 'complete' : ''}>
+            <li
+              key={title}
+              className={index === step ? 'current' : index < step ? 'complete' : ''}
+              aria-current={index === step ? 'step' : undefined}
+            >
               <span>{index < step ? '✓' : index + 1}</span>
               <small>{title}</small>
             </li>
@@ -457,6 +484,17 @@ export function OnboardingPage({
                     aria-pressed={profile.educationLevel === level.id}
                     onClick={() => {
                       update('educationLevel', level.id);
+                      update(
+                        'academicSystem',
+                        level.id === 'school'
+                          ? 'grade'
+                          : level.id === 'competitive_exam'
+                            ? 'year'
+                            : 'semester',
+                      );
+                      setCustomCourse('');
+                      setCourseSearch('');
+                      setSpecializationSearch('');
                       update('course', '');
                       update('specialization', '');
                     }}
@@ -533,22 +571,17 @@ export function OnboardingPage({
                       </button>
                     ))}
                   </div>
-                  {profile.specialization === 'Other' ? (
-                    <label className="field-label">
-                      Custom specialization
-                      <input
-                        value={specializationSearch}
-                        onChange={(event) => {
-                          setSpecializationSearch(event.target.value);
-                          update('specialization', event.target.value);
-                        }}
-                        maxLength={120}
-                        placeholder="Enter a specialization"
-                      />
-                    </label>
-                  ) : null}
                 </>
               ) : null}
+              <label className="field-label">
+                Custom specialization (optional)
+                <input
+                  value={profile.specialization === 'Other' ? '' : profile.specialization}
+                  onChange={(event) => update('specialization', event.target.value)}
+                  maxLength={120}
+                  placeholder="Enter a specialization"
+                />
+              </label>
               {profile.course ? (
                 <p className="onboarding-selected">
                   Selected:{' '}
@@ -568,6 +601,15 @@ export function OnboardingPage({
                 These are optional. Not every program follows semesters or a fixed duration.
               </p>
               <div className="onboarding-form-grid">
+                <label className="field-label">
+                  Study goals (optional)
+                  <textarea
+                    value={profile.studyGoals}
+                    onChange={(event) => update('studyGoals', event.target.value)}
+                    maxLength={500}
+                    rows={3}
+                  />
+                </label>
                 <label className="field-label">
                   Institution / university (optional)
                   <input
@@ -659,6 +701,15 @@ export function OnboardingPage({
               </p>
               <div className="onboarding-suggestions">
                 <p className="eyebrow">Suggestions for {profile.course || 'your course'}</p>
+                <label className="field-label">
+                  Search suggested subjects
+                  <input
+                    type="search"
+                    value={subjectSearch}
+                    onChange={(event) => setSubjectSearch(event.target.value)}
+                  />
+                </label>
+                {subjectSuggestions.length === 0 ? <p>No suggestions match your search.</p> : null}
                 <div className="onboarding-chip-list">
                   {subjectSuggestions.map((subject) => (
                     <button
@@ -748,6 +799,13 @@ export function OnboardingPage({
                   <dt>Institution</dt>
                   <dd>{profile.institution || 'Not provided'}</dd>
                 </div>
+                {profile.studyGoals.trim() ? (
+                  <div>
+                    <dt>Study goals</dt>
+                    <dd>{profile.studyGoals}</dd>
+                  </div>
+                ) : null}
+
                 <div>
                   <dt>Academic details</dt>
                   <dd>
@@ -772,7 +830,7 @@ export function OnboardingPage({
         ) : null}
         <div className="onboarding-actions">
           {profileWasComplete ? (
-            <Link to="/" className="onboarding-skip">
+            <Link to="/profile" className="onboarding-skip">
               Cancel
             </Link>
           ) : (
@@ -810,6 +868,6 @@ export function OnboardingPage({
           </div>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

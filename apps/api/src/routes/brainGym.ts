@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  attentionRoundCount,
+  createAttentionRounds,
+  scoreAttentionResult,
   createMemoryGame,
   createNumberPuzzles,
   createSeededRandom,
@@ -8,6 +11,7 @@ import {
   scorePuzzleResult,
   scoreReactionResult,
   type BrainGymDifficulty,
+  type BrainGymGameType,
 } from '@smartstudy-ai/shared';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -15,7 +19,7 @@ import { requireAuth } from '../middleware/auth.js';
 const brainGymRouter = Router();
 brainGymRouter.use(requireAuth);
 
-const gameTypes = ['memory_match', 'number_puzzle', 'reaction_test'] as const;
+const gameTypes = ['memory_match', 'number_puzzle', 'reaction_test', 'attention_scan'] as const;
 
 const difficultySchema = z.enum(['easy', 'medium', 'hard']);
 const durationSchema = z
@@ -60,16 +64,25 @@ const reactionResultSchema = baseResultSchema
   })
   .strict();
 
+const attentionResultSchema = baseResultSchema
+  .extend({
+    gameType: z.literal('attention_scan'),
+    seed: z.number().int().min(0).max(0xffffffff),
+    selections: z.array(z.number().int().min(0).max(7)).length(attentionRoundCount),
+  })
+  .strict();
+
 const submissionSchema = z.discriminatedUnion('gameType', [
   memoryResultSchema,
   puzzleResultSchema,
   reactionResultSchema,
+  attentionResultSchema,
 ]);
 
 const pairCount: Record<BrainGymDifficulty, number> = { easy: 6, medium: 8, hard: 10 };
 
 type CalculatedResult = {
-  gameType: 'memory_match' | 'number_puzzle' | 'reaction_test';
+  gameType: BrainGymGameType;
   difficulty: BrainGymDifficulty;
   score: number;
   accuracy: number;
@@ -126,26 +139,30 @@ function calculateSubmission(body: z.infer<typeof submissionSchema>): Calculated
 
   if (body.gameType === 'number_puzzle') {
     const puzzles = createNumberPuzzles(body.seed, body.difficulty, 5);
-    const solved = new Set<number>();
+    let puzzleIndex = 0;
     let wrongAttempts = 0;
+    const misses = new Set<number>();
 
     for (const response of body.responses) {
-      const puzzle = puzzles[response.puzzleIndex];
+      const puzzle = puzzles[puzzleIndex];
       if (
         !puzzle ||
+        response.puzzleIndex !== puzzleIndex ||
         !puzzle.options.includes(response.answer) ||
-        solved.has(response.puzzleIndex)
+        misses.has(response.answer)
       ) {
         return null;
       }
       if (response.answer === puzzle.answer) {
-        solved.add(response.puzzleIndex);
+        puzzleIndex += 1;
+        misses.clear();
       } else {
+        misses.add(response.answer);
         wrongAttempts += 1;
       }
     }
 
-    if (solved.size !== puzzles.length) {
+    if (puzzleIndex !== puzzles.length) {
       return null;
     }
 
@@ -157,6 +174,25 @@ function calculateSubmission(body: z.infer<typeof submissionSchema>): Calculated
       accuracy: scored.accuracy,
       durationMs: body.durationMs,
       attempts: body.responses.length,
+      falseStarts: 0,
+    };
+  }
+
+  if (body.gameType === 'attention_scan') {
+    const rounds = createAttentionRounds(body.seed, body.difficulty);
+    if (body.selections.some((selection, index) => selection >= rounds[index].options.length)) {
+      return null;
+    }
+
+    const correct = body.selections.filter(
+      (selection, index) => selection === rounds[index].answer,
+    ).length;
+    return {
+      gameType: body.gameType,
+      difficulty: body.difficulty,
+      ...scoreAttentionResult(correct),
+      durationMs: body.durationMs,
+      attempts: attentionRoundCount,
       falseStarts: 0,
     };
   }
@@ -179,7 +215,7 @@ function calculateSubmission(body: z.infer<typeof submissionSchema>): Calculated
 
 function publicResult(result: {
   id: string;
-  gameType: 'memory_match' | 'number_puzzle' | 'reaction_test';
+  gameType: BrainGymGameType;
   difficulty: 'easy' | 'medium' | 'hard';
   score: number;
   accuracy: number;

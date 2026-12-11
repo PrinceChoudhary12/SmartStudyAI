@@ -13,6 +13,9 @@ export type HealthCheckResponse = {
 };
 
 export {
+  attentionRoundCount,
+  createAttentionRounds,
+  scoreAttentionResult,
   beginReactionRound,
   clearMemoryMismatch,
   createReactionGame,

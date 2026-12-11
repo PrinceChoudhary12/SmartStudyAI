@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
+import { lockSubjectNames } from '../lib/subjects.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const studyRouter = Router();
@@ -107,13 +108,21 @@ studyRouter.post('/subjects', async (req, res) => {
     });
   }
 
-  const subject = await prisma.subject.create({
-    data: {
-      userId: req.user!.id,
-      ...parseResult.data,
-    },
+  const userId = req.user!.id;
+  const subject = await prisma.$transaction(async (transaction) => {
+    await lockSubjectNames(transaction, userId);
+    const existing = await transaction.subject.findFirst({
+      where: { userId, name: { equals: parseResult.data.name, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (existing) return null;
+    return transaction.subject.create({ data: { userId, ...parseResult.data } });
   });
 
+  if (!subject)
+    return res
+      .status(409)
+      .json({ success: false, message: 'A subject with that name already exists.' });
   return res.status(201).json({ success: true, data: subject, message: 'Subject created.' });
 });
 
@@ -143,22 +152,28 @@ studyRouter.patch('/subjects/:id', async (req, res) => {
     });
   }
 
-  const existingSubject = await prisma.subject.findFirst({
-    where: {
-      id: req.params.id,
-      userId: req.user!.id,
-    },
+  const { id } = req.params;
+  const userId = req.user!.id;
+  const { name } = parseResult.data;
+  const result = await prisma.$transaction(async (transaction) => {
+    await lockSubjectNames(transaction, userId);
+    const existing = await transaction.subject.findFirst({ where: { id, userId } });
+    if (!existing) return { status: 404, message: 'Subject not found.' } as const;
+    if (name && name.toLowerCase() !== existing.name.toLowerCase()) {
+      const duplicate = await transaction.subject.findFirst({
+        where: { userId, id: { not: id }, name: { equals: name, mode: 'insensitive' } },
+        select: { id: true },
+      });
+      if (duplicate)
+        return { status: 409, message: 'A subject with that name already exists.' } as const;
+    }
+    const updated = await transaction.subject.update({ where: { id }, data: parseResult.data });
+    return { updated };
   });
-
-  if (!existingSubject) {
-    return res.status(404).json({ success: false, message: 'Subject not found.' });
+  if ('status' in result && result.status) {
+    return res.status(result.status).json({ success: false, message: result.message });
   }
-
-  const updated = await prisma.subject.update({
-    where: { id: req.params.id },
-    data: parseResult.data,
-  });
-
+  const updated = result.updated;
   return res.status(200).json({ success: true, data: updated, message: 'Subject updated.' });
 });
 

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { NavItem } from '../../app/App';
 import { IconButton } from '../ui/IconButton';
 import { ThemeToggle } from '../ui/ThemeToggle';
@@ -30,9 +30,39 @@ export function AppShell({
   userName,
   children,
 }: AppShellProps) {
+  const sidebar = useRef<HTMLElement>(null);
+  const navigationTrigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const focusFrame = requestAnimationFrame(() =>
+      sidebar.current?.querySelector('button')?.focus(),
+    );
+    return () => cancelAnimationFrame(focusFrame);
+  }, [mobileOpen]);
+  const closeNavigation = () => {
+    onMobileOpenChange(false);
+    navigationTrigger.current?.focus();
+  };
+
+  const account = useRef<HTMLDetailsElement>(null);
+  const accountButton = useRef<HTMLElement>(null);
+  const openAccountPage = (page: string) => {
+    if (account.current) account.current.open = false;
+    onNavigate(page);
+    accountButton.current?.focus();
+  };
+
   return (
     <div className={`app-shell ${theme}`}>
-      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`} aria-label="Sidebar navigation">
+      <aside
+        id="workspace-sidebar"
+        ref={sidebar}
+        className={`sidebar ${mobileOpen ? 'open' : ''}`}
+        aria-label="Sidebar navigation"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && mobileOpen) closeNavigation();
+        }}
+      >
         <div className="brand-block">
           <div className="brand-mark">S</div>
           <div>
@@ -54,7 +84,10 @@ export function AppShell({
                       <button
                         type="button"
                         className={`nav-item ${activePage === item.id ? 'active' : ''}`}
-                        onClick={() => onNavigate(item.id)}
+                        onClick={() => {
+                          onNavigate(item.id);
+                          if (mobileOpen) closeNavigation();
+                        }}
                         aria-current={activePage === item.id ? 'page' : undefined}
                       >
                         <span className={`nav-glyph nav-glyph-${item.id}`} aria-hidden="true" />
@@ -77,7 +110,7 @@ export function AppShell({
           type="button"
           className="sidebar-backdrop"
           aria-label="Close navigation"
-          onClick={() => onMobileOpenChange(false)}
+          onClick={closeNavigation}
         />
       ) : null}
 
@@ -87,7 +120,11 @@ export function AppShell({
             <IconButton
               label={mobileOpen ? 'Close navigation' : 'Open navigation'}
               className="mobile-menu-button"
-              onClick={() => onMobileOpenChange(!mobileOpen)}
+              onClick={(event) => {
+                navigationTrigger.current = event.currentTarget;
+                onMobileOpenChange(!mobileOpen);
+              }}
+              aria-controls="workspace-sidebar"
               aria-expanded={mobileOpen}
             >
               ☰
@@ -99,16 +136,38 @@ export function AppShell({
           </div>
 
           <div className="topbar-right">
-            <span className="welcome-text">Welcome back, {userName}</span>
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
-            {onLogout ? (
-              <button type="button" className="btn btn-secondary" onClick={onLogout}>
-                Log out
-              </button>
-            ) : null}
-            <div className="user-pill" aria-label="Current user">
-              {userName}
-            </div>
+            <details
+              className="account-menu"
+              ref={account}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && account.current?.open) {
+                  account.current.open = false;
+                  accountButton.current?.focus();
+                }
+              }}
+            >
+              <summary
+                className="user-pill"
+                ref={accountButton}
+                aria-label={`Account for ${userName}`}
+              >
+                {userName}
+              </summary>
+              <div className="account-menu-panel">
+                <button type="button" onClick={() => openAccountPage('profile')}>
+                  Profile
+                </button>
+                <button type="button" onClick={() => openAccountPage('settings')}>
+                  Settings
+                </button>
+                {onLogout ? (
+                  <button type="button" onClick={onLogout}>
+                    Log out
+                  </button>
+                ) : null}
+              </div>
+            </details>
           </div>
         </header>
 

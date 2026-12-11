@@ -1,3 +1,4 @@
+import { createAttentionRounds, scoreAttentionResult } from '@smartstudy-ai/shared';
 import { describe, expect, it } from 'vitest';
 import {
   beginReactionRound,
@@ -115,5 +116,26 @@ describe('Brain Gym game rules', () => {
 
     expect(game).toMatchObject({ phase: 'complete', reactionTimesMs: [250, 250, 250, 250, 250] });
     expect(recordReactionClick(game, 300, 0)).toBe(game);
+  });
+});
+
+describe('Attention Scan', () => {
+  it.each([
+    ['easy', 4],
+    ['medium', 6],
+    ['hard', 8],
+  ] as const)('generates unique, repeatable choices on %s', (difficulty, count) => {
+    const rounds = createAttentionRounds(431, difficulty);
+    expect(rounds).toEqual(createAttentionRounds(431, difficulty));
+    expect(rounds).toHaveLength(8);
+    for (const { options, target, answer } of rounds) {
+      expect(new Set(options).size).toBe(count);
+      expect(options[answer]).toBe(target);
+    }
+  });
+  it('scores accuracy consistently', () => {
+    expect(scoreAttentionResult(0)).toEqual({ score: 0, accuracy: 0 });
+    expect(scoreAttentionResult(7)).toEqual({ score: 700, accuracy: 88 });
+    expect(scoreAttentionResult(8)).toEqual({ score: 800, accuracy: 100 });
   });
 });

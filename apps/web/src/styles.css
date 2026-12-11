@@ -7,9 +7,10 @@
   --panel-alt: #f7faf8;
   --text: #172b2b;
   --text-muted: #465d5a;
-  --text-soft: #71837f;
+  --text-soft: #526762;
   --border: rgba(80, 112, 103, 0.2);
-  --primary: #087e70;
+  --primary: #087668;
+  --on-primary: #fff;
   --primary-soft: rgba(8, 126, 112, 0.12);
   --success: #168451;
   --warning: #c97616;
@@ -29,9 +30,10 @@
   --panel-alt: #172522;
   --text: #ecf5ef;
   --text-muted: #c0d0c8;
-  --text-soft: #94aaa0;
+  --text-soft: #a0b8ad;
   --border: rgba(164, 194, 180, 0.2);
   --primary: #45b39f;
+  --on-primary: #081d19;
   --primary-soft: rgba(69, 179, 159, 0.16);
   --success: #5bca8e;
   --warning: #edaa57;
@@ -226,7 +228,7 @@ button {
 
 .nav-item.active .nav-glyph {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   flex-shrink: 0;
 }
 
@@ -289,17 +291,54 @@ button {
   color: var(--primary);
 }
 
-.welcome-text {
-  color: var(--text-muted);
-  font-weight: 600;
+.account-menu {
+  position: relative;
+  min-width: 0;
 }
 
 .user-pill {
+  display: block;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
   background: var(--panel-strong);
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 8px 12px;
   font-weight: 700;
+}
+
+.user-pill::-webkit-details-marker {
+  display: none;
+}
+
+.account-menu-panel {
+  position: absolute;
+  inset: calc(100% + 8px) 0 auto auto;
+  width: 10rem;
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.account-menu-panel button {
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.account-menu-panel button:hover,
+.account-menu-panel button:focus-visible {
+  background: var(--panel);
 }
 
 .icon-button {
@@ -430,7 +469,7 @@ button {
 
 .btn-primary {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
 }
 
 .btn-secondary {
@@ -631,7 +670,7 @@ select:focus-visible {
   max-width: 660px;
   margin-bottom: 28px;
 }
-.onboarding-heading h1 {
+.onboarding-heading h2 {
   margin: 4px 0 8px;
   font-size: clamp(1.8rem, 3vw, 2.4rem);
 }
@@ -759,7 +798,7 @@ select:focus-visible {
 .onboarding-chip-list button.selected {
   border-color: var(--primary);
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
 }
 .onboarding-add-subject {
   display: flex;
@@ -861,7 +900,7 @@ select:focus-visible {
   place-items: center;
   border-radius: 16px;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   font-size: 1.4rem;
   font-weight: 800;
 }
@@ -1231,7 +1270,7 @@ select:focus-visible {
 }
 .filter-tabs button.selected {
   background: var(--primary);
-  color: white;
+  color: var(--on-primary);
 }
 .planner-task-list {
   display: grid;
@@ -1568,7 +1607,7 @@ select:focus-visible {
     rgba(20, 184, 166, 0.12) 0 10deg,
     transparent 10deg 20deg
   );
-  color: #0f766e;
+  color: var(--primary);
 }
 
 .gym-hero-mark span {
@@ -2079,10 +2118,6 @@ select:focus-visible {
     white-space: nowrap;
   }
 
-  .topbar-right .welcome-text {
-    display: none;
-  }
-
   .topbar-right .btn {
     width: auto;
     padding: 8px 10px;
@@ -2124,12 +2159,14 @@ select:focus-visible {
     position: fixed;
     inset: 0 auto 0 0;
     transform: translateX(-120%);
+    visibility: hidden;
     z-index: 20;
     width: min(82vw, 310px);
   }
 
   .sidebar.open {
     transform: translateX(0);
+    visibility: visible;
   }
 
   .sidebar-backdrop {
@@ -2357,6 +2394,7 @@ select:focus-visible {
   *::before,
   *::after {
     scroll-behavior: auto !important;
+    animation-delay: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

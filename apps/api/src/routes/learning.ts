@@ -7,6 +7,12 @@ import { requireAuth } from '../middleware/auth.js';
 const learningRouter = Router();
 learningRouter.use(requireAuth);
 
+const listFilters = z.object({
+  subject: z.string().trim().max(128).optional(),
+  chapter: z.string().trim().max(128).optional(),
+  search: z.string().trim().max(200).optional(),
+});
+
 const questionBaseSchema = z.object({
   questionText: z.string().trim().min(2).max(2000),
   questionType: z.enum(['single_choice', 'true_false']),
@@ -314,11 +320,11 @@ async function ensureFlashcardOwnedByUser(userId: string, flashcardId: string) {
 }
 
 learningRouter.get('/quizzes', async (req, res) => {
-  const { subject, chapter, search } = req.query as {
-    subject?: string;
-    chapter?: string;
-    search?: string;
-  };
+  const filters = listFilters.safeParse(req.query);
+  if (!filters.success) {
+    return res.status(400).json({ success: false, message: 'Invalid study list filters.' });
+  }
+  const { subject, chapter, search } = filters.data;
 
   const quizzes = await prisma.quiz.findMany({
     where: {
@@ -761,11 +767,11 @@ learningRouter.get('/quiz-attempts/:id', async (req, res) => {
 });
 
 learningRouter.get('/flashcard-decks', async (req, res) => {
-  const { subject, chapter, search } = req.query as {
-    subject?: string;
-    chapter?: string;
-    search?: string;
-  };
+  const filters = listFilters.safeParse(req.query);
+  if (!filters.success) {
+    return res.status(400).json({ success: false, message: 'Invalid study list filters.' });
+  }
+  const { subject, chapter, search } = filters.data;
 
   const decks = await prisma.flashcardDeck.findMany({
     where: {

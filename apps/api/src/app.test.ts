@@ -1,8 +1,40 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { createMemoryGame, createNumberPuzzles, createSeededRandom } from '@smartstudy-ai/shared';
+import {
+  createAttentionRounds,
+  createMemoryGame,
+  createNumberPuzzles,
+  createSeededRandom,
+} from '@smartstudy-ai/shared';
 import { app } from './app.js';
 import { prisma } from './lib/prisma.js';
+
+// Every integration scenario uses destructive fixture cleanup.
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith('_test')) {
+  throw new Error(
+    'API integration tests require DATABASE_URL for a dedicated database ending in _test.',
+  );
+}
+
+describe('browser request protections', () => {
+  it('rejects state-changing requests from another origin', async () => {
+    const response = await request(app)
+      .post('/api/auth/logout')
+      .set('Origin', 'https://other.example');
+    expect(response.status).toBe(403);
+    expect(response.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('returns client errors for malformed and oversized JSON', async () => {
+    const malformed = await request(app).post('/api/auth/login').type('json').send('{');
+    expect(malformed.status).toBe(400);
+    const oversized = await request(app)
+      .post('/api/auth/login')
+      .send({ padding: 'x'.repeat(33000) });
+    expect(oversized.status).toBe(413);
+  });
+});
 
 describe('API health check', () => {
   it('returns application health metadata', async () => {
@@ -235,6 +267,20 @@ describe('Study management API', () => {
     expect(listResponse.body.data).toHaveLength(1);
   });
 
+  it('returns a generic response when an asynchronous database operation fails', async () => {
+    const { cookie } = await registerUser('study-db-failure@example.com');
+    const error = vi
+      .spyOn(prisma.subject, 'findMany')
+      .mockRejectedValueOnce(new Error('sensitive details'));
+    try {
+      const response = await request(app).get('/api/subjects').set('Cookie', cookie);
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ success: false, message: 'Internal server error' });
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it('creates a study session and prevents cross-user access', async () => {
     const { cookie: cookieA } = await registerUser('sessionA@example.com');
     const { cookie: cookieB } = await registerUser('sessionB@example.com');
@@ -345,6 +391,16 @@ describe('Quiz and flashcard API', () => {
     const listResponse = await request(app).get('/api/quizzes').set('Cookie', cookie);
     expect(listResponse.status).toBe(200);
     expect(listResponse.body.data).toHaveLength(1);
+  });
+
+  it('rejects malformed list filters for quizzes and flashcard decks', async () => {
+    const { cookie } = await registerUser('bad-filters@example.com');
+    for (const endpoint of ['quizzes', 'flashcard-decks']) {
+      const response = await request(app)
+        .get(`/api/${endpoint}?search=one&search=two`)
+        .set('Cookie', cookie);
+      expect(response.status).toBe(400);
+    }
   });
 
   it('calculates quiz attempts on the server and keeps answers private before completion', async () => {
@@ -592,6 +648,22 @@ describe('Brain Gym results API', () => {
         })),
       });
     expect(invalidPuzzle.status).toBe(400);
+    const wrong = puzzles[0].options.find((option) => option !== puzzles[0].answer);
+    const repeatedGuess = await request(app)
+      .post('/api/brain-gym/results')
+      .set('Cookie', cookie)
+      .send({
+        gameType: 'number_puzzle',
+        difficulty: 'medium',
+        durationMs: 50000,
+        seed,
+        responses: [
+          { puzzleIndex: 0, answer: wrong },
+          { puzzleIndex: 0, answer: wrong },
+          ...puzzles.map((puzzle, puzzleIndex) => ({ puzzleIndex, answer: puzzle.answer })),
+        ],
+      });
+    expect(repeatedGuess.status).toBe(400);
 
     const invalidReaction = await request(app)
       .post('/api/brain-gym/results')
@@ -604,6 +676,41 @@ describe('Brain Gym results API', () => {
         falseStarts: 0,
       });
     expect(invalidReaction.status).toBe(400);
+  });
+
+  it('replays Attention Scan choices and rejects invalid round selections', async () => {
+    const cookie = await registerUser('attention@example.com');
+    const seed = 291;
+    const rounds = createAttentionRounds(seed, 'easy');
+    const selections = rounds.map(({ answer }, index) => (index === 0 ? (answer + 1) % 4 : answer));
+    const body = {
+      gameType: 'attention_scan',
+      difficulty: 'easy',
+      durationMs: 4000,
+      seed,
+      selections,
+    };
+    const result = await request(app)
+      .post('/api/brain-gym/results')
+      .set('Cookie', cookie)
+      .send(body);
+    expect(result.status).toBe(201);
+    expect(result.body.data).toMatchObject({
+      gameType: 'attention_scan',
+      score: 700,
+      accuracy: 88,
+      attempts: 8,
+    });
+
+    const history = await request(app).get('/api/brain-gym/results').set('Cookie', cookie);
+    expect(history.body.personalBests).toMatchObject([{ id: result.body.data.id, score: 700 }]);
+    for (const invalid of [[4, ...selections.slice(1)], selections.slice(1)]) {
+      const rejected = await request(app)
+        .post('/api/brain-gym/results')
+        .set('Cookie', cookie)
+        .send({ ...body, selections: invalid });
+      expect(rejected.status).toBe(400);
+    }
   });
 
   it('returns private all-time bests independently of the recent history limit', async () => {
@@ -801,6 +908,42 @@ describe('Education profile and planner API', () => {
     ]);
   });
 
+  it('rejects repeated profile subjects and serializes concurrent subject creation', async () => {
+    const cookie = await registerUser('unique-study@example.com');
+    const duplicate = await request(app)
+      .put('/api/profile')
+      .set('Cookie', cookie)
+      .send({
+        ...profileInput,
+        subjectNames: ['Algorithms', 'algorithms'],
+      });
+    expect(duplicate.status).toBe(400);
+
+    const [profile, subject] = await Promise.all([
+      request(app)
+        .put('/api/profile')
+        .set('Cookie', cookie)
+        .send({
+          ...profileInput,
+          educationLevel: 'competitive_exam',
+          course: 'Entrance Exam',
+          studyGoals: 'Practice logic weekly',
+          subjectNames: ['Logic'],
+        }),
+      request(app).post('/api/subjects').set('Cookie', cookie).send({ name: 'logic' }),
+    ]);
+    expect(profile.status).toBe(200);
+    expect(profile.body.data).toMatchObject({
+      educationLevel: 'competitive_exam',
+      studyGoals: 'Practice logic weekly',
+    });
+    expect([201, 409]).toContain(subject.status);
+    const subjects = await request(app).get('/api/subjects').set('Cookie', cookie);
+    expect(subjects.body.data.map(({ name }: { name: string }) => name.toLowerCase())).toEqual([
+      'logic',
+    ]);
+  });
+
   it('persists planner tasks, validates subjects, and denies cross-user modification', async () => {
     expect((await request(app).get('/api/planner/tasks')).status).toBe(401);
     const ownerCookie = await registerUser('planner-owner@example.com');
@@ -809,14 +952,11 @@ describe('Education profile and planner API', () => {
       .post('/api/subjects')
       .set('Cookie', ownerCookie)
       .send({ name: 'Physics' });
-    const created = await request(app)
-      .post('/api/planner/tasks')
-      .set('Cookie', ownerCookie)
-      .send({
-        title: 'Review mechanics',
-        subjectId: subject.body.data.id,
-        dueAt: '2026-11-01T12:00:00.000Z',
-      });
+    const created = await request(app).post('/api/planner/tasks').set('Cookie', ownerCookie).send({
+      title: 'Review mechanics',
+      subjectId: subject.body.data.id,
+      dueAt: '2026-11-01T12:00:00.000Z',
+    });
     expect(created.status).toBe(201);
 
     const otherList = await request(app).get('/api/planner/tasks').set('Cookie', otherCookie);

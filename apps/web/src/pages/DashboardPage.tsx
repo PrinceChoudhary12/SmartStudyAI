@@ -27,6 +27,8 @@ type Profile = {
   course: string;
   specialization: string | null;
   educationLevel: string;
+  currentYear: string | null;
+  currentTerm: string | null;
   subjectNames: string[];
 };
 
@@ -48,6 +50,11 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
   const [sessions, setSessions] = useState<StudySession[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [practice, setPractice] = useState<{
+    quizzes: number;
+    decks: number;
+    bests: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -101,6 +108,28 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
         if (active) setLoading(false);
       }
     };
+    const loadPractice = async () => {
+      try {
+        const responses = await Promise.all(
+          ['/quizzes', '/flashcard-decks', '/brain-gym/results?limit=1'].map((path) =>
+            fetch(`${API_BASE_URL}${path}`, { credentials: 'include' }),
+          ),
+        );
+        if (responses.some((response) => !response.ok)) return;
+        const [quizzes, decks, gym] = await Promise.all(
+          responses.map((response) => response.json()),
+        );
+        if (active)
+          setPractice({
+            quizzes: quizzes.data.length,
+            decks: decks.data.length,
+            bests: gym.personalBests.length,
+          });
+      } catch {
+        // The dashboard's practice links stay available if their summaries cannot load.
+      }
+    };
+    void loadPractice();
     void load();
     return () => {
       active = false;
@@ -117,6 +146,10 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
   const upcomingTasks = tasks
     .filter((task) => task.dueAt && new Date(task.dueAt).getTime() >= Date.now())
     .slice(0, 5);
+  const today = new Date().toDateString();
+  const dueToday = tasks.filter(
+    (task) => task.dueAt && new Date(task.dueAt).toDateString() === today,
+  ).length;
   const recentSessions = [...sessions]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 5);
@@ -132,6 +165,9 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
               ? `${profile.course}${profile.specialization ? ` · ${profile.specialization}` : ''}`
               : 'Your study workspace is ready.'}
           </p>
+          {profile && (profile.currentYear || profile.currentTerm) ? (
+            <p>{[profile.currentYear, profile.currentTerm].filter(Boolean).join(' · ')}</p>
+          ) : null}
         </div>
         <button type="button" className="btn btn-primary" onClick={() => onNavigate('study')}>
           Start a study session
@@ -179,11 +215,7 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
           <p>Open tasks</p>
           <strong>{loading ? '—' : tasks.length}</strong>
           <small>
-            {loading
-              ? 'Loading plan'
-              : upcomingTasks.length
-                ? `${upcomingTasks.length} upcoming with dates`
-                : 'Nothing scheduled yet'}
+            {loading ? 'Loading plan' : dueToday ? `${dueToday} due today` : 'Nothing due today'}
           </small>
         </article>
       </section>
@@ -197,17 +229,17 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
         <button type="button" onClick={() => onNavigate('quizzes')}>
           <span aria-hidden="true">✓</span>
           <strong>Practice a quiz</strong>
-          <small>Check what you know</small>
+          <small>{practice ? `${practice.quizzes} saved quizzes` : 'Open quizzes'}</small>
         </button>
         <button type="button" onClick={() => onNavigate('flashcards')}>
           <span aria-hidden="true">▱</span>
           <strong>Review cards</strong>
-          <small>Revisit due concepts</small>
+          <small>{practice ? `${practice.decks} saved decks` : 'Open flashcards'}</small>
         </button>
         <button type="button" onClick={() => onNavigate('brain-gym')}>
           <span aria-hidden="true">◇</span>
           <strong>Brain Gym</strong>
-          <small>Take a short challenge</small>
+          <small>{practice ? `Personal bests in ${practice.bests} games` : 'Open Brain Gym'}</small>
         </button>
       </section>
 

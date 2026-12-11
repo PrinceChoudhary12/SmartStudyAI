@@ -47,5 +47,18 @@ pnpm build
 pnpm lint
 pnpm typecheck
 pnpm format:check
+pnpm build
+```
+
+Create a separate local PostgreSQL database for tests. Its name must end in `_test`. The integration suite clears application tables as part of its fixtures.
+
+```bash
+export DATABASE_URL='postgresql://postgres@localhost:5432/smartstudy_test?schema=public'
+pnpm --dir apps/api exec prisma validate
+pnpm --dir apps/api exec prisma generate
+pnpm --dir apps/api exec prisma migrate deploy
+pnpm --dir apps/api exec prisma migrate status
 pnpm test
+pnpm exec playwright install chromium
+pnpm test:browser
 ```

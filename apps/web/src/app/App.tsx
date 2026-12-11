@@ -185,7 +185,7 @@ function ProtectedLayout({
       onLogout={onLogout}
       mobileOpen={mobileOpen}
       onMobileOpenChange={setMobileOpen}
-      userName={user.name.split(' ')[0] || user.name}
+      userName={user.name}
     >
       <Routes>
         <Route

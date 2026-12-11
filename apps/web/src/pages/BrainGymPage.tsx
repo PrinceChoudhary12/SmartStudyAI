@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   beginReactionRound,
+  createAttentionRounds,
+  scoreAttentionResult,
   clearMemoryMismatch,
   createReactionGame,
   createMemoryGame,
@@ -29,6 +31,7 @@ type BrainGymSubmission = {
   responses?: Array<{ puzzleIndex: number; answer: number }>;
   reactionTimesMs?: number[];
   falseStarts?: number;
+  selections?: number[];
 };
 type BrainGymResult = {
   id: string;
@@ -75,6 +78,14 @@ const games: Array<{
     instructions: 'Complete five valid signals. Early clicks count as false starts.',
     symbol: '◉',
   },
+  {
+    id: 'attention_scan',
+    title: 'Attention Scan',
+    category: 'Selective attention',
+    description: 'Find the exact code among similar choices.',
+    instructions: 'Choose one code per round. Complete eight rounds.',
+    symbol: '⌕',
+  },
 ];
 const difficulties: BrainGymDifficulty[] = ['easy', 'medium', 'hard'];
 const difficultyLabels: Record<BrainGymDifficulty, string> = {
@@ -86,6 +97,7 @@ const gameLabels: Record<BrainGymGameType, string> = {
   memory_match: 'Memory Match',
   number_puzzle: 'Number Sequence',
   reaction_test: 'Reaction Test',
+  attention_scan: 'Attention Scan',
 };
 
 function newSeed() {
@@ -399,6 +411,9 @@ function NumberPuzzle(props: GameProps) {
                 type="button"
                 className="puzzle-option"
                 key={option}
+                disabled={responses.some(
+                  (response) => response.puzzleIndex === index && response.answer === option,
+                )}
                 onClick={() => answer(option)}
               >
                 {option}
@@ -437,12 +452,24 @@ function ReactionTest(props: GameProps) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const signalAt = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+  const [roundInterrupted, setRoundInterrupted] = useState(false);
+  useEffect(() => {
+    const clearSignal = () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+      timer.current = null;
+    };
+    const interrupt = () => {
+      if (!document.hidden) return;
+      setGame((current) => (current.phase === 'complete' ? current : createReactionGame()));
+      clearSignal();
+      setRoundInterrupted(true);
+    };
+    document.addEventListener('visibilitychange', interrupt);
+    return () => {
+      document.removeEventListener('visibilitychange', interrupt);
+      clearSignal();
+    };
+  }, []);
 
   const beginRound = () => {
     setGame((current) => beginReactionRound(current));
@@ -454,6 +481,8 @@ function ReactionTest(props: GameProps) {
     const [minimum, maximum] = waits[difficulty];
     timer.current = setTimeout(
       () => {
+        timer.current = null;
+        if (document.hidden) return;
         signalAt.current = performance.now();
         setGame((current) => showReactionSignal(current));
       },
@@ -461,26 +490,18 @@ function ReactionTest(props: GameProps) {
     );
   };
   const start = () => {
-    if (game.phase !== 'ready') return;
-    if (timer.current) clearTimeout(timer.current);
-    setGame(beginReactionRound(createReactionGame()));
-    setStartedAt(performance.now());
-    const waits: Record<BrainGymDifficulty, [number, number]> = {
-      easy: [1800, 4500],
-      medium: [1500, 4100],
-      hard: [1200, 3700],
-    };
-    const [minimum, maximum] = waits[difficulty];
-    timer.current = setTimeout(
-      () => {
-        signalAt.current = performance.now();
-        setGame((current) => showReactionSignal(current));
-      },
-      minimum + Math.floor(Math.random() * (maximum - minimum + 1)),
-    );
+    if (game.phase !== 'ready' || document.hidden) return;
+    setRoundInterrupted(false);
+    if (game.reactionTimesMs.length === 0) setStartedAt(performance.now());
+    beginRound();
   };
   const react = () => {
     const nextGame = recordReactionClick(game, performance.now(), signalAt.current);
+    if (nextGame.falseStarts > 5) {
+      restart();
+      setRoundInterrupted(true);
+      return;
+    }
     setGame(nextGame);
     if (nextGame.phase === 'false-start' || nextGame.phase === 'invalid') {
       if (timer.current) clearTimeout(timer.current);
@@ -501,6 +522,7 @@ function ReactionTest(props: GameProps) {
     }
   };
   const restart = () => {
+    setRoundInterrupted(false);
     if (timer.current) clearTimeout(timer.current);
     setGame(createReactionGame());
     setDurationMs(0);
@@ -527,6 +549,9 @@ function ReactionTest(props: GameProps) {
         <div>
           <p className="eyebrow accent">Attention / {difficultyLabels[difficulty]}</p>
           <h2 id="reaction-title">Reaction Test</h2>
+          {roundInterrupted && status !== 'complete' ? (
+            <p role="status">Test interrupted. Start a new attempt.</p>
+          ) : null}
         </div>
         <div className="gym-metrics">
           <span>
@@ -576,6 +601,96 @@ function ReactionTest(props: GameProps) {
           </p>
           <p className="reaction-history">
             Attempts: {times.map((time) => `${time} ms`).join(' · ')}
+          </p>
+          <ResultNotice status={saveStatus} error={saveError} onRetry={onRetrySave} />
+          <GameActions onRestart={restart} onExit={onExit} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AttentionScan({
+  difficulty,
+  onSubmit,
+  onExit,
+  saveStatus,
+  saveError,
+  onRetrySave,
+}: GameProps) {
+  const [seed, setSeed] = useState(newSeed);
+  const [selections, setSelections] = useState<number[]>([]);
+  const [startedAt, setStartedAt] = useState(() => performance.now());
+  const rounds = createAttentionRounds(seed, difficulty);
+  const round = rounds[selections.length];
+  const correct = selections.filter(
+    (selection, index) => selection === rounds[index].answer,
+  ).length;
+  const score = scoreAttentionResult(correct);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const complete = !round;
+
+  useEffect(() => {
+    heading.current?.focus();
+  }, [complete]);
+
+  const choose = (choice: number) => {
+    const next = [...selections, choice];
+    setSelections(next);
+    if (next.length === rounds.length) {
+      onSubmit({
+        gameType: 'attention_scan',
+        difficulty,
+        durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+        seed,
+        selections: next,
+      });
+    }
+  };
+
+  const restart = () => {
+    setSeed(newSeed());
+    setSelections([]);
+    setStartedAt(performance.now());
+    heading.current?.focus();
+  };
+
+  return (
+    <section className="gym-game-view" aria-labelledby="attention-title">
+      <h2 id="attention-title" tabIndex={-1} ref={heading}>
+        Attention Scan
+      </h2>
+      {round ? (
+        <>
+          <p>Choose the code that matches exactly. Each round accepts one answer.</p>
+          <p aria-live="polite">
+            Round {selections.length + 1} of {rounds.length} · Correct {correct} · Incorrect{' '}
+            {selections.length - correct}
+          </p>
+          <p className="gym-instruction" aria-live="polite">
+            Target code <strong>{round.target}</strong>
+          </p>
+          <div className="puzzle-options" role="group" aria-label="Code choices">
+            {round.options.map((code, index) => (
+              <button
+                className="puzzle-option"
+                type="button"
+                key={index}
+                onClick={() => choose(index)}
+              >
+                {code}
+              </button>
+            ))}
+          </div>
+          <button className="btn btn-secondary" type="button" onClick={restart}>
+            Restart scan
+          </button>
+        </>
+      ) : (
+        <div className="gym-completion">
+          <h3>Scan complete</h3>
+          <p>
+            {correct} of {rounds.length} correct · {score.score} points · {score.accuracy}% accuracy
           </p>
           <ResultNotice status={saveStatus} error={saveError} onRetry={onRetrySave} />
           <GameActions onRestart={restart} onExit={onExit} />
@@ -700,6 +815,16 @@ export function BrainGymPage({ onNavigate }: { onNavigate?: (page: 'dashboard') 
           {activeGame === 'number_puzzle' ? (
             <NumberPuzzle
               key={`${activeGame}-${difficulty}`}
+              difficulty={difficulty}
+              onSubmit={saveResult}
+              onExit={resetToDashboard}
+              saveStatus={saveStatus}
+              saveError={saveError}
+              onRetrySave={retrySave}
+            />
+          ) : null}
+          {activeGame === 'attention_scan' ? (
+            <AttentionScan
               difficulty={difficulty}
               onSubmit={saveResult}
               onExit={resetToDashboard}

@@ -9,6 +9,7 @@ type Profile = {
   course: string;
   specialization: string | null;
   institution: string | null;
+  studyGoals: string | null;
   courseStartYear: number | null;
   currentYear: string | null;
   academicSystem: string;
@@ -26,6 +27,7 @@ const levelLabels: Record<string, string> = {
   postgraduate: "Postgraduate / Master's",
   doctoral: 'Doctoral / PhD',
   professional: 'Professional / Vocational',
+  competitive_exam: 'Competitive exam preparation',
   other: 'Other / Custom',
 };
 
@@ -185,6 +187,13 @@ export function ProfilePage({
               <dt>Institution</dt>
               <dd>{profile.institution || 'Not provided'}</dd>
             </div>
+            {profile.studyGoals ? (
+              <div>
+                <dt>Study goals</dt>
+                <dd>{profile.studyGoals}</dd>
+              </div>
+            ) : null}
+
             <div>
               <dt>Academic stage</dt>
               <dd>
