@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 
@@ -12,11 +12,10 @@ type RegisterPayload = {
 };
 
 type RegisterPageProps = {
-  onAuthenticated: () => void;
+  onAuthenticated: () => Promise<void>;
 };
 
 export function RegisterPage({ onAuthenticated }: RegisterPageProps) {
-  const navigate = useNavigate();
   const [formValues, setFormValues] = useState<RegisterPayload>({
     name: '',
     email: '',
@@ -49,8 +48,7 @@ export function RegisterPage({ onAuthenticated }: RegisterPageProps) {
         throw new Error(payload.message ?? 'Unable to create your account.');
       }
 
-      onAuthenticated();
-      navigate('/');
+      await onAuthenticated();
     } catch (requestError) {
       setError(
         requestError instanceof Error

@@ -1,4 +1,6 @@
+import { Prisma } from '@prisma/client';
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { comparePassword, createAuthToken, getCookieOptions, hashPassword } from '../lib/auth.js';
@@ -6,6 +8,13 @@ import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const authRouter = Router();
+const credentialLimiter = rateLimit({
+  limit: 60,
+  windowMs: 15 * 60_000,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many authentication requests. Please try again later.' },
+});
 
 const registerSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -17,6 +26,12 @@ const loginSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(8).max(128),
 });
+
+const updateProfileSchema = z
+  .object({
+    name: z.string().trim().min(2).max(100),
+  })
+  .strict();
 
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
@@ -38,7 +53,7 @@ function buildPublicUser(user: {
   };
 }
 
-authRouter.post('/auth/register', async (req, res) => {
+authRouter.post('/auth/register', credentialLimiter, async (req, res) => {
   const parseResult = registerSchema.safeParse(req.body);
 
   if (!parseResult.success) {
@@ -81,15 +96,17 @@ authRouter.post('/auth/register', async (req, res) => {
       data: buildPublicUser(user),
       message: 'Registration successful.',
     });
-  } catch {
-    return res.status(500).json({
-      success: false,
-      message: 'Unable to create your account right now.',
-    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      return res
+        .status(409)
+        .json({ success: false, message: 'An account with that email already exists.' });
+    }
+    throw error;
   }
 });
 
-authRouter.post('/auth/login', async (req, res) => {
+authRouter.post('/auth/login', credentialLimiter, async (req, res) => {
   const parseResult = loginSchema.safeParse(req.body);
 
   if (!parseResult.success) {
@@ -142,6 +159,11 @@ authRouter.post('/auth/logout', (_req, res) => {
 });
 
 authRouter.get('/auth/me', requireAuth, async (req, res) => {
+  const educationProfile = await prisma.educationProfile.findUnique({
+    where: { userId: req.user!.id },
+    select: { onboardingCompletedAt: true },
+  });
+
   return res.status(200).json({
     success: true,
     data: {
@@ -150,8 +172,31 @@ authRouter.get('/auth/me', requireAuth, async (req, res) => {
       email: req.user?.email,
       createdAt: req.user?.createdAt,
       updatedAt: req.user?.updatedAt,
+      onboardingComplete:
+        educationProfile?.onboardingCompletedAt !== null &&
+        educationProfile?.onboardingCompletedAt !== undefined,
     },
   });
+});
+
+authRouter.patch('/auth/me', requireAuth, async (req, res) => {
+  const parsed = updateProfileSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please provide a valid display name.',
+      errors: parsed.error.flatten().fieldErrors,
+    });
+  }
+
+  const user = await prisma.user.update({
+    where: { id: req.user!.id },
+    data: { name: parsed.data.name },
+    select: { id: true, name: true, email: true, createdAt: true, updatedAt: true },
+  });
+  return res
+    .status(200)
+    .json({ success: true, data: buildPublicUser(user), message: 'Profile updated.' });
 });
 
 export { authRouter };

@@ -21,7 +21,7 @@ export function createAuthToken(payload: AuthPayload) {
 }
 
 export function verifyAuthToken(token: string) {
-  return jwt.verify(token, env.AUTH_SECRET) as AuthPayload;
+  return jwt.verify(token, env.AUTH_SECRET, { algorithms: ['HS256'] }) as AuthPayload;
 }
 
 export function getCookieOptions(): CookieOptions {

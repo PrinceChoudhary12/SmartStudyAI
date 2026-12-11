@@ -3,11 +3,16 @@ import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { env } from './config/env.js';
 import { authRouter } from './routes/auth.js';
+import { brainGymRouter } from './routes/brainGym.js';
 import { healthRouter } from './routes/health.js';
 import { learningRouter } from './routes/learning.js';
+import { plannerRouter } from './routes/planner.js';
+import { profileRouter } from './routes/profile.js';
 import { studyRouter } from './routes/study.js';
 
 export const app = express();
+app.disable('x-powered-by');
+app.set('query parser', 'extended');
 
 app.use(
   cors({
@@ -15,16 +20,37 @@ app.use(
     credentials: true,
   }),
 );
-app.use(express.json());
+app.use((req, res, next) => {
+  const origin = req.get('Origin');
+  if (
+    origin &&
+    !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+    origin !== env.CORS_ORIGIN &&
+    origin !== env.WEB_ORIGIN
+  ) {
+    return res.status(403).json({ success: false, message: 'Request origin is not allowed.' });
+  }
+  return next();
+});
+app.use(express.json({ limit: '32kb', inflate: false }));
 app.use(cookieParser());
 
 app.use('/api', authRouter);
 app.use('/api', healthRouter);
 app.use('/api', studyRouter);
 app.use('/api', learningRouter);
+app.use('/api', brainGymRouter);
+app.use('/api', plannerRouter);
+app.use('/api', profileRouter);
 
-app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error('[API ERROR]', error);
+app.use((error: Error, _req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) return next(error);
+  const status = (error as Error & { status?: number }).status;
+  if (status === 400 || status === 413 || status === 415) {
+    return res.status(status).json({ success: false, message: 'Unable to read the request body.' });
+  }
+
+  console.error('[API ERROR]', error.name);
 
   res.status(500).json({
     success: false,

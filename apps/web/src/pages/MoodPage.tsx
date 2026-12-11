@@ -30,15 +30,24 @@ export function MoodPage() {
   const [note, setNote] = useState('');
   const [entries, setEntries] = useState<MoodEntry[]>([]);
   const [statusMessage, setStatusMessage] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   const loadEntries = async () => {
+    setLoading(true);
+    setError('');
     try {
       const response = await fetch(`${API_BASE_URL}/moods`, { credentials: 'include' });
-      if (!response.ok) return;
+      if (!response.ok) throw new Error('Mood history could not be loaded.');
       const payload = (await response.json()) as { data?: MoodEntry[] };
       setEntries(payload.data ?? []);
-    } catch {
-      // ignore load failures for the mood page
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error ? requestError.message : 'Mood history could not be loaded.',
+      );
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -47,6 +56,8 @@ export function MoodPage() {
   }, []);
 
   const handleSave = async () => {
+    setSaving(true);
+    setStatusMessage('');
     try {
       const response = await fetch(`${API_BASE_URL}/moods`, {
         method: 'POST',
@@ -68,34 +79,42 @@ export function MoodPage() {
       await loadEntries();
     } catch {
       setStatusMessage('Unable to save mood right now.');
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <div className="page-stack">
-      <section className="welcome-panel">
+    <div className="page-stack product-page">
+      <header className="page-heading">
         <div>
-          <p className="eyebrow accent">Mood check-in</p>
-          <h2>How are you feeling today?</h2>
-          <p>
-            Static curated motivation keeps the experience lightweight while supporting a healthy
-            study rhythm.
-          </p>
+          <p className="eyebrow accent">Organize</p>
+          <h2>Mood check-in</h2>
+          <p>A brief, private note to help you reflect before studying.</p>
         </div>
-      </section>
+      </header>
+      {error ? (
+        <div className="inline-error-panel" role="alert">
+          <p>{error}</p>
+          <Button type="button" variant="secondary" onClick={() => void loadEntries()}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
 
       <div className="content-grid">
-        <Card title="Check in">
-          <div style={{ display: 'grid', gap: 12 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <Card title="How are you feeling?">
+          <div className="mood-entry-form">
+            <div className="mood-options" role="group" aria-label="Select mood">
               {moodOptions.map((mood) => (
                 <Button
                   key={mood}
                   type="button"
                   variant={selectedMood === mood ? 'primary' : 'secondary'}
+                  aria-pressed={selectedMood === mood}
                   onClick={() => setSelectedMood(mood)}
                 >
-                  {mood}
+                  {mood.charAt(0).toLocaleUpperCase() + mood.slice(1)}
                 </Button>
               ))}
             </div>
@@ -105,25 +124,36 @@ export function MoodPage() {
               onChange={(event) => setNote(event.target.value)}
               rows={4}
               placeholder="Optional note about your study energy or mindset"
-              style={{ width: '100%', resize: 'vertical' }}
+              maxLength={500}
             />
 
-            <Button type="button" onClick={handleSave}>
-              Save mood
+            <Button type="button" onClick={handleSave} disabled={saving}>
+              {saving ? 'Saving…' : 'Save check-in'}
             </Button>
 
             {statusMessage ? (
-              <p style={{ margin: 0, color: 'var(--text-muted)' }}>{statusMessage}</p>
+              <p className="inline-state" role="status">
+                {statusMessage}
+              </p>
             ) : null}
           </div>
         </Card>
 
         <Card title="Motivation">
-          <p style={{ marginTop: 0, color: 'var(--text-muted)' }}>{quotes[selectedMood]}</p>
+          <p className="mood-quote">{quotes[selectedMood]}</p>
 
-          <h3>Recent mood entries</h3>
-          <ul className="list-panel" style={{ paddingLeft: 0 }}>
-            {entries.length === 0 ? <p>No recent mood entries yet.</p> : null}
+          <h3>Recent check-ins</h3>
+          {loading ? (
+            <p className="inline-state" role="status">
+              Loading check-ins…
+            </p>
+          ) : null}
+          {!loading && entries.length === 0 ? (
+            <div className="empty-state">
+              <p>No check-ins saved yet.</p>
+            </div>
+          ) : null}
+          <ul className="list-panel mood-history-list">
             {entries.slice(0, 5).map((entry) => (
               <li key={entry.id}>
                 <div>

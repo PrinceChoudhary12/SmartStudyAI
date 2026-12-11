@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 
@@ -11,11 +11,10 @@ type LoginPayload = {
 };
 
 type LoginPageProps = {
-  onAuthenticated: () => void;
+  onAuthenticated: () => Promise<void>;
 };
 
 export function LoginPage({ onAuthenticated }: LoginPageProps) {
-  const navigate = useNavigate();
   const [formValues, setFormValues] = useState<LoginPayload>({
     email: '',
     password: '',
@@ -47,8 +46,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
         throw new Error(payload.message ?? 'Unable to sign in.');
       }
 
-      onAuthenticated();
-      navigate('/');
+      await onAuthenticated();
     } catch (requestError) {
       setError(
         requestError instanceof Error

@@ -8,20 +8,23 @@ datasource db {
 }
 
 model User {
-  id               String             @id @default(cuid())
-  name             String             @db.VarChar(100)
-  email            String             @unique @db.VarChar(255)
-  passwordHash     String             @db.VarChar(255)
-  subjects         Subject[]
-  notes            Note[]
-  studySessions    StudySession[]
-  moodEntries      MoodEntry[]
-  quizzes          Quiz[]
-  quizAttempts     QuizAttempt[]
-  flashcardDecks   FlashcardDeck[]
+  id                String              @id @default(cuid())
+  name              String              @db.VarChar(100)
+  email             String              @unique @db.VarChar(255)
+  passwordHash      String              @db.VarChar(255)
+  subjects          Subject[]
+  notes             Note[]
+  studySessions     StudySession[]
+  moodEntries       MoodEntry[]
+  quizzes           Quiz[]
+  quizAttempts      QuizAttempt[]
+  flashcardDecks    FlashcardDeck[]
+  plannerTasks      PlannerTask[]
   flashcardProgress FlashcardProgress[]
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  brainGymResults   BrainGymResult[]
+  educationProfile  EducationProfile?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
 }
 
 enum SessionType {
@@ -51,53 +54,86 @@ enum FlashcardReviewStatus {
   mastered
 }
 
+enum BrainGymGameType {
+  memory_match
+  number_puzzle
+  reaction_test
+  attention_scan
+}
+
+enum BrainGymDifficulty {
+  easy
+  medium
+  hard
+}
+
+enum EducationLevel {
+  school
+  diploma
+  undergraduate
+  postgraduate
+  doctoral
+  professional
+  competitive_exam
+  other
+}
+
+enum AcademicSystem {
+  grade
+  year
+  semester
+  term
+  custom
+}
+
 model Subject {
-  id               String            @id @default(cuid())
-  userId           String
-  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name             String            @db.VarChar(100)
-  description      String?           @db.VarChar(500)
-  color            String?           @db.VarChar(7)
-  chapters         Chapter[]
-  notes            Note[]
-  studySessions    StudySession[]
-  quizzes          Quiz[]
-  flashcardDecks   FlashcardDeck[]
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+  id             String          @id @default(cuid())
+  userId         String
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String          @db.VarChar(100)
+  description    String?         @db.VarChar(500)
+  color          String?         @db.VarChar(7)
+  chapters       Chapter[]
+  notes          Note[]
+  studySessions  StudySession[]
+  quizzes        Quiz[]
+  flashcardDecks FlashcardDeck[]
+  plannerTasks   PlannerTask[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
   @@index([userId])
 }
 
 model Chapter {
-  id             String            @id @default(cuid())
+  id             String          @id @default(cuid())
   subjectId      String
-  subject        Subject           @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  title          String            @db.VarChar(100)
-  description    String?           @db.VarChar(500)
-  position       Int               @default(0)
+  subject        Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  title          String          @db.VarChar(100)
+  description    String?         @db.VarChar(500)
+  position       Int             @default(0)
   notes          Note[]
   studySessions  StudySession[]
   quizzes        Quiz[]
   flashcardDecks FlashcardDeck[]
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
   @@index([subjectId, position])
 }
 
 model Note {
-  id          String    @id @default(cuid())
-  userId      String
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  subjectId   String?
-  subject     Subject?  @relation(fields: [subjectId], references: [id], onDelete: SetNull)
-  chapterId   String?
-  chapter     Chapter?  @relation(fields: [chapterId], references: [id], onDelete: SetNull)
-  title       String    @db.VarChar(100)
-  content     String
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId String?
+  subject   Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapterId String?
+  chapter   Chapter? @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  title     String   @db.VarChar(100)
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([userId, updatedAt])
   @@index([subjectId])
@@ -105,19 +141,19 @@ model Note {
 }
 
 model StudySession {
-  id             String     @id @default(cuid())
-  userId         String
-  user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  subjectId      String?
-  subject        Subject?   @relation(fields: [subjectId], references: [id], onDelete: SetNull)
-  chapterId      String?
-  chapter        Chapter?   @relation(fields: [chapterId], references: [id], onDelete: SetNull)
-  startedAt      DateTime   @default(now())
-  endedAt        DateTime?
+  id              String      @id @default(cuid())
+  userId          String
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId       String?
+  subject         Subject?    @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapterId       String?
+  chapter         Chapter?    @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  startedAt       DateTime    @default(now())
+  endedAt         DateTime?
   durationSeconds Int
-  sessionType    SessionType
-  completed      Boolean    @default(false)
-  createdAt      DateTime   @default(now())
+  sessionType     SessionType
+  completed       Boolean     @default(false)
+  createdAt       DateTime    @default(now())
 
   @@index([userId, createdAt])
   @@index([subjectId])
@@ -125,12 +161,12 @@ model StudySession {
 }
 
 model MoodEntry {
-  id        String    @id @default(cuid())
+  id        String   @id @default(cuid())
   userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   mood      MoodType
-  note      String?   @db.VarChar(500)
-  createdAt DateTime  @default(now())
+  note      String?  @db.VarChar(500)
+  createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
 }
@@ -156,54 +192,54 @@ model Quiz {
 }
 
 model QuizQuestion {
-  id            String      @id @default(cuid())
+  id            String       @id @default(cuid())
   quizId        String
-  quiz          Quiz        @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  questionText  String      @db.VarChar(2000)
+  quiz          Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  questionText  String       @db.VarChar(2000)
   questionType  QuestionType
   options       Json?
   correctAnswer Json?
-  explanation   String?     @db.VarChar(2000)
-  points        Int         @default(1)
-  order         Int         @default(0)
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  explanation   String?      @db.VarChar(2000)
+  points        Int          @default(1)
+  order         Int          @default(0)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
 
   @@index([quizId, order])
   @@index([quizId])
 }
 
 model QuizAttempt {
-  id           String    @id @default(cuid())
-  quizId       String
-  userId       String
-  quiz         Quiz      @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  score        Int       @default(0)
-  totalPoints  Int       @default(0)
-  percentage   Int       @default(0)
-  answers      Json?
-  startedAt    DateTime  @default(now())
-  completedAt  DateTime?
-  createdAt    DateTime  @default(now())
+  id          String    @id @default(cuid())
+  quizId      String
+  userId      String
+  quiz        Quiz      @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  score       Int       @default(0)
+  totalPoints Int       @default(0)
+  percentage  Int       @default(0)
+  answers     Json?
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
 
   @@index([quizId, createdAt])
   @@index([userId, createdAt])
 }
 
 model FlashcardDeck {
-  id          String     @id @default(cuid())
-  title       String     @db.VarChar(150)
-  description String?    @db.VarChar(1000)
+  id          String      @id @default(cuid())
+  title       String      @db.VarChar(150)
+  description String?     @db.VarChar(1000)
   subjectId   String?
   chapterId   String?
   ownerId     String
-  user        User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  subject     Subject?   @relation(fields: [subjectId], references: [id], onDelete: SetNull)
-  chapter     Chapter?   @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  user        User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  subject     Subject?    @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapter     Chapter?    @relation(fields: [chapterId], references: [id], onDelete: SetNull)
   flashcards  Flashcard[]
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
 
   @@index([ownerId, updatedAt])
   @@index([subjectId])
@@ -211,16 +247,16 @@ model FlashcardDeck {
 }
 
 model Flashcard {
-  id         String               @id @default(cuid())
-  deckId     String
-  deck       FlashcardDeck        @relation(fields: [deckId], references: [id], onDelete: Cascade)
-  front      String               @db.VarChar(1000)
-  back       String               @db.VarChar(2000)
-  hint       String?              @db.VarChar(500)
-  order      Int                  @default(0)
-  createdAt  DateTime             @default(now())
-  updatedAt  DateTime             @updatedAt
-  progress   FlashcardProgress[]
+  id        String              @id @default(cuid())
+  deckId    String
+  deck      FlashcardDeck       @relation(fields: [deckId], references: [id], onDelete: Cascade)
+  front     String              @db.VarChar(1000)
+  back      String              @db.VarChar(2000)
+  hint      String?             @db.VarChar(500)
+  order     Int                 @default(0)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  progress  FlashcardProgress[]
 
   @@index([deckId, order])
 }
@@ -229,17 +265,73 @@ model FlashcardProgress {
   id             String                @id @default(cuid())
   flashcardId    String
   userId         String
-  flashcard      Flashcard            @relation(fields: [flashcardId], references: [id], onDelete: Cascade)
-  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  flashcard      Flashcard             @relation(fields: [flashcardId], references: [id], onDelete: Cascade)
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   status         FlashcardReviewStatus @default(new)
-  reviewCount    Int                  @default(0)
-  correctCount   Int                  @default(0)
-  incorrectCount Int                  @default(0)
+  reviewCount    Int                   @default(0)
+  correctCount   Int                   @default(0)
+  incorrectCount Int                   @default(0)
   nextReviewAt   DateTime?
   lastReviewedAt DateTime?
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
 
   @@unique([flashcardId, userId])
   @@index([userId, nextReviewAt])
+}
+
+model BrainGymResult {
+  id          String             @id @default(cuid())
+  userId      String
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gameType    BrainGymGameType
+  difficulty  BrainGymDifficulty
+  score       Int
+  accuracy    Int
+  durationMs  Int
+  moves       Int?
+  attempts    Int?
+  falseStarts Int                @default(0)
+  createdAt   DateTime           @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, gameType, score])
+}
+
+model EducationProfile {
+  id                    String         @id @default(cuid())
+  userId                String         @unique
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  educationLevel        EducationLevel
+  course                String         @db.VarChar(120)
+  specialization        String?        @db.VarChar(120)
+  studyGoals            String?        @db.VarChar(500)
+  institution           String?        @db.VarChar(200)
+  courseStartYear       Int?
+  currentYear           String?        @db.VarChar(40)
+  academicSystem        AcademicSystem
+  currentTerm           String?        @db.VarChar(60)
+  courseDurationYears   Float?
+  customAcademicDetails String?        @db.VarChar(120)
+  subjectNames          String[]       @default([])
+  onboardingCompletedAt DateTime?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+}
+
+model PlannerTask {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId   String?
+  subject     Subject?  @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  title       String    @db.VarChar(150)
+  description String?   @db.VarChar(1000)
+  dueAt       DateTime?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([userId, dueAt])
+  @@index([subjectId])
 }

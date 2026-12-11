@@ -13,13 +13,11 @@
 - v9.0.0 — Friends, groups, and multiplayer
 - v10.0.0 — Admin, security, and production
 
-## Current status
+## Milestone status
 
-- Last verified milestone: v5.0.0
-- Current branch: `main`
-- Current state: v5.0.0 integrated and released
-- GitHub push status: main and tag pushed to the GitHub remote
-- Release tag status: `v5.0.0` created and pushed to the remote
+- v6.0.0 was developed on `feature/v6-brain-gym` from the v5.0.0 release commit `3e3c720046446e77181422108034b85f64e2f2e7`.
+- The v6 implementation and local release checks are recorded in [Project Status](PROJECT_STATUS.md).
+- GitHub records the integration and publication status. [V6 pull request](https://github.com/PrinceChoudhary12/SmartStudyAI/pull/1) · [Release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases)
 
 ## Implemented and verified
 
@@ -28,6 +26,21 @@
 - v3.0.0 auth and database foundation
 - v4.0.0 subjects, chapters, notes, sessions, and mood tracking
 - v5.0.0 quiz CRUD, grading, flashcard review, and ownership protections
+
+## v6.0.0 progress
+
+- Brain Gym dashboard includes difficulty selection, real best scores, and private recent-result history
+- Memory Match supports three board sizes, seeded shuffle, move traces, mismatch locking, timer, completion, and restart
+- Number Sequence uses deterministic seeded puzzles, unique answer options, miss tracking, and completion scoring
+- Reaction Test uses randomized waits, false-start detection, monotonic timing, five valid attempts and restart. Switching away invalidates the in-progress attempt.
+- Attention Scan adds eight exact-match rounds at each difficulty with keyboard controls and server-scored persistence.
+- Competitive exam preparation, study goals, custom specializations and searchable subject suggestions extend the onboarding and edit flows.
+- The account menu groups profile, settings and logout. Dashboard practice summaries use saved quizzes, decks and Brain Gym personal bests.
+- Authenticated result endpoints are implemented at `GET/POST /api/brain-gym/results` and `GET /api/brain-gym/results/:id`
+- Additive migration: `20261017061936_add_v6_brain_gym_results`
+- The API replays Memory Match, Number Sequence and Attention Scan submissions. Reaction and elapsed timing are client-reported.
+- The additive Attention Scan, examination-preparation and study-goals migrations preserve existing records.
+- CI now provisions dedicated PostgreSQL, runs migrations and verifies browser flows with Playwright and axe.
 
 ## v5.0.0 release summary
 
@@ -39,7 +52,6 @@
 - Regression tests added for malformed answers, invalid IDs, and empty quiz attempts
 - Verification status: lint, typecheck, build, API tests, and Prisma checks passed before release
 
-## Remaining tasks
+## Publication and next milestone
 
-- v6.0.0 remains blocked until a new work item begins under the proper versioning workflow
-- additional roadmap milestones remain unstarted and are not included in this release
+The v6 release requires passing CI on the pull request and on integrated `main` before creating the annotated tag. V7 gamification and analytics follows v6 publication.
