@@ -14,6 +14,10 @@ This version of the source includes the V8 AI Study Assistant milestone. GitHub 
 - v4.0.0 study management: subjects, chapters, notes, study sessions, mood tracking
 - v5.0.0 quiz and flashcard engine: quiz CRUD, scoring, flashcard review, spaced-repeat progress tracking, and ownership protections
 
+### v9 Community and multiplayer
+
+Operator-approved adult accounts can connect with friends, exchange private messages, create study groups, share confirmed resources, and take asynchronous quiz and Number Sequence challenges. Community discovery and competitive participation are opt-in. See the [community guide](docs/community.md) for eligibility, moderation, and local testing.
+
 ### v8 AI Study Assistant
 
 V8 adds local Ollama tutoring, private conversations, study material assistance, and editable drafts for quizzes, flashcards and planner tasks. The provider is disabled by default. Apply the additive Prisma migration and follow the [assistant setup and API guide](docs/assistant.md) to enable the local provider.

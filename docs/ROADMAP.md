@@ -63,3 +63,7 @@ V7 follows the published v6.0.0 baseline. It introduces bounded, transactional X
 ## V8 AI Study Assistant
 
 V8 builds on the published V7 baseline with cloud-disabled local Ollama, private conversation history, optional academic context, bounded usage, and confirmed AI draft workflows for quizzes, flashcards and planner tasks. The [assistant guide](assistant.md) records the local setup, tests and limitations. GitHub checks and the real-provider smoke test gate publication. V9 community features follow V8.
+
+## V9 Community and multiplayer
+
+V9 builds on the published V8 release with adult-cohort access, opt-in discovery, friendships, messaging, study groups, resources, asynchronous quizzes and Number Sequence, shared study, XP leaderboards, notifications, blocking and audited report decisions. See the [community guide](community.md). V10 covers administration, security hardening and production readiness.
