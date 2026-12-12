@@ -24,6 +24,8 @@ import { StudyPage } from '../pages/StudyPage';
 import { OnboardingPage } from '../pages/OnboardingPage';
 import { AchievementsPage, GoalsPage, ProgressPage } from '../pages/ProgressPages';
 import { ProfilePage } from '../pages/ProfilePage';
+import { CommunityPage } from '../pages/community/CommunityPage';
+import { NotificationBell } from '../pages/community/Notifications';
 import { AIStudyAssistantPage } from '../pages/AIStudyAssistantPage';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
@@ -33,7 +35,7 @@ export type NavItem = {
   label: string;
   description: string;
   path: string;
-  group: 'Learn' | 'Organize' | 'Practice' | 'Progress' | 'Account';
+  group: 'Learn' | 'Organize' | 'Practice' | 'Progress' | 'Community' | 'Account';
 };
 
 export type AuthUser = {
@@ -131,6 +133,13 @@ const navItems: NavItem[] = [
     group: 'Progress',
   },
   {
+    id: 'community',
+    label: 'Community',
+    description: 'Friends, groups and study challenges',
+    path: '/community',
+    group: 'Community',
+  },
+  {
     id: 'profile',
     label: 'Profile',
     description: 'Course and personal details',
@@ -175,10 +184,17 @@ function ProtectedLayout({
     window.localStorage.getItem('smartstudy-theme') === 'dark' ? 'dark' : 'light',
   );
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [communityRevision, setCommunityRevision] = useState(0);
 
   const currentPage = useMemo(() => {
     const normalizedPath = location.pathname === '/' ? '/' : location.pathname.replace(/\/$/, '');
-    return navItems.find((item) => item.path === normalizedPath) ?? navItems[0];
+    return (
+      navItems.find(
+        (item) =>
+          item.path === normalizedPath ||
+          (item.id === 'community' && normalizedPath.startsWith('/community/')),
+      ) ?? navItems[0]
+    );
   }, [location.pathname]);
 
   const updateTheme = (nextTheme: 'light' | 'dark') => {
@@ -208,6 +224,9 @@ function ProtectedLayout({
       mobileOpen={mobileOpen}
       onMobileOpenChange={setMobileOpen}
       userName={user.name}
+      headerAction={
+        user.onboardingComplete ? <NotificationBell revision={communityRevision} /> : null
+      }
     >
       <Routes>
         <Route
@@ -239,6 +258,16 @@ function ProtectedLayout({
         <Route path="/progress" element={<ProgressPage />} />
         <Route path="/achievements" element={<AchievementsPage />} />
         <Route path="/goals" element={<GoalsPage />} />
+        <Route
+          path="/community/*"
+          element={
+            <CommunityPage
+              userId={user.id}
+              revision={communityRevision}
+              refresh={() => setCommunityRevision((value) => value + 1)}
+            />
+          }
+        />
         <Route path="/assistant" element={<AIStudyAssistantPage />} />
         <Route
           path="/settings"
