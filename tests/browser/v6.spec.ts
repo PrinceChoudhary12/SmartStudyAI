@@ -281,3 +281,86 @@ test('goals, earned XP, and private analytics persist across sessions', async ({
     page.getByText('0 total XP · 100 XP to the next level', { exact: true }),
   ).toBeVisible();
 });
+
+test('the labeled AI fixture supports private chat and explicit artifact confirmation', async ({
+  page,
+}) => {
+  const ownerEmail = await onboard(page);
+  await page.goto('/assistant');
+  await expect(page.getByText(/Test fixture provider/)).toBeVisible();
+  await page
+    .getByRole('combobox', { name: 'Assistant subject' })
+    .selectOption({ label: 'Applied Mathematics' });
+  await page.getByText('Context and response preferences', { exact: true }).click();
+  await page.getByLabel('Import plain text').setInputFiles({
+    name: 'fake.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('not a text import'),
+  });
+  await expect(page.getByRole('alert')).toHaveText(/Choose a UTF-8/);
+  await page.getByLabel('Import plain text').setInputFiles({
+    name: 'fractions.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('One half is one of two equal parts.'),
+  });
+  await expect(page.getByText('Selected text · fractions.txt')).toBeVisible();
+  const prompt = page.getByRole('textbox', { name: 'Study prompt' });
+  await prompt.fill('Explain one half');
+  await prompt.press('Control+Enter');
+  await expect(page.getByRole('button', { name: 'Copy response' })).toBeVisible();
+  await expect(
+    page.getByText('Test fixture response. A fraction describes equal parts of a whole.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.getByRole('textbox', { name: 'Conversation title' }).fill('My fraction notes');
+  await page.getByRole('button', { name: 'Rename chat' }).click();
+  await expect(page.getByRole('button', { name: 'My fraction notes' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'My fraction notes' }).click();
+  await expect(page.getByRole('button', { name: 'Copy response' })).toBeVisible();
+
+  for (const [mode, topic, savedPage] of [
+    ['quiz', 'Fractions quiz', '/quizzes'],
+    ['flashcards', 'Fractions cards', '/flashcards'],
+    ['plan', 'Fractions plan', '/planner'],
+  ]) {
+    await page.getByRole('combobox', { name: 'Study mode' }).selectOption(mode);
+    await page.getByRole('spinbutton', { name: 'Items', exact: true }).fill('1');
+    await prompt.fill(topic);
+    await page.getByRole('button', { name: 'Generate draft' }).click();
+    await expect(page.getByRole('heading', { name: 'Review AI draft' })).toBeVisible();
+    await page.getByRole('textbox', { name: 'Draft title' }).fill(topic);
+    await page.getByRole('button', { name: 'Save selected items' }).click();
+    await expect(page.getByRole('heading', { name: 'Saved AI draft' })).toBeVisible();
+    await page.getByRole('link', { name: 'Open saved work' }).click();
+    await expect(page).toHaveURL(savedPage);
+    if (mode === 'quiz') {
+      await expect(page.getByText('AI-generated quiz')).toBeVisible();
+      await page.getByRole('button', { name: 'Start quiz' }).click();
+      await page.getByRole('radio', { name: 'One', exact: true }).check();
+      await page.getByRole('button', { name: 'Submit answers' }).click();
+      await expect(page.getByRole('heading', { name: '100%' })).toBeVisible();
+    }
+    if (mode === 'flashcards') await expect(page.getByText('AI-generated deck')).toBeVisible();
+    if (mode === 'plan')
+      await expect(page.getByText('Fixture task 1', { exact: true })).toBeVisible();
+    await page.goto('/assistant');
+  }
+  await page.context().clearCookies();
+  await onboard(page);
+  await page.goto('/assistant');
+  await expect(page.getByText('No conversations found.')).toBeVisible();
+  await expect(page.getByText('No drafts yet.')).toBeVisible();
+  await page.context().clearCookies();
+  await page.goto('/login');
+  await page.getByPlaceholder('student@example.com').fill(ownerEmail);
+  await page.getByPlaceholder('At least 8 characters').fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL('/');
+  await page.goto('/assistant');
+  await page.getByRole('button', { name: 'My fraction notes' }).click();
+  await page.getByRole('button', { name: 'Delete chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm deletion' }).click();
+  await expect(page.getByRole('button', { name: 'My fraction notes' })).toHaveCount(0);
+});

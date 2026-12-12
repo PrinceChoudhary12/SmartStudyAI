@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -203,6 +204,9 @@ export function StudyPage() {
           <h2>Study timer</h2>
           <p>Focus and recovery blocks saved to your study history.</p>
         </div>
+        <Link className="btn btn-secondary" to="/assistant?mode=notes">
+          Summarize study notes
+        </Link>
       </header>
       {sessionError ? (
         <p className="inline-error" role="alert">
