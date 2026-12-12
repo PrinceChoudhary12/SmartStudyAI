@@ -134,3 +134,15 @@ The V7 migration was exercised both from an empty PostgreSQL database and from V
 Local frozen installation, formatting, lint, TypeScript checks and the production build passed. Sixty unit and API tests covered reward rollback, concurrency, level and UTC boundaries, database aggregation with 1,100 records and account isolation. Four Chromium scenarios covered V6 workflows and the V7 path from onboarding through a real goal completion, a level-up, an achievement unlock, reload and two-account isolation. The responsive matrix spans 15 routes, four viewport widths and both themes (120 combinations), with axe scans of all 15 routes in both themes.
 
 Prisma validated and generated the client. All eight migrations applied to an empty database. The V6-to-V7 upgrade used the published V6 schema with a representative account and session. Both full and production dependency audits reported zero advisories for the checked lockfile. See [GitHub releases](https://github.com/PrinceChoudhary12/SmartStudyAI/releases) for publication status.
+
+## V8 AI Study Assistant release candidate
+
+V8 started from the clean, published V7 baseline at `d4a622f`. The baseline passed the frozen install, formatting, lint, type checking, production build, 60 unit/API tests and four Chromium scenarios. V8 adds local Ollama, private messages and drafts, explicit context selection, streamed responses, confirmation workflows, and database-backed request limits. See the [assistant guide](assistant.md) for provider decisions, setup and the API reference.
+
+### Verification
+
+- The genuine local Ollama 0.40.22 instance ran with cloud features disabled and `qwen2.5:1.5b`. A synthetic student test streamed a real answer, reopened its history, previewed and confirmed one quiz, one flashcard deck and one study plan. The successful smoke run reported 774 input and 330 output tokens across four generation requests.
+- Prisma validated and generated successfully. All nine migrations applied to fresh PostgreSQL. A seeded upgrade from V7 preserved the account, study session, 20 XP, an achievement and a goal. It created no retroactive conversations. The ordinary database was not used.
+- Formatting, lint, type checking, the production build and 73 unit/API tests passed. Five Chromium scenarios covered the new assistant using the explicitly labeled fixture, plus the V7 regression suite. The 15-route, four-viewport, two-theme matrix ran 120 layout checks and 30 axe scans.
+- Full and production dependency audits reported zero known findings for the checked lockfile. No new runtime package was added.
+- UTF-8 text and selected saved notes are available. PDF ingestion, OCR, and cloud-provider adapters remain outside V8. Hosting and V9 community work remain separate milestones. GitHub records final release status.

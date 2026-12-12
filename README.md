@@ -4,7 +4,7 @@ SmartStudy AI is a full-stack learning platform for student organization, study 
 
 ## Current status
 
-This version of the source includes the V7 gamification and analytics milestone. GitHub releases and annotated tags record the published versions. [Release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases)
+This version of the source includes the V8 AI Study Assistant milestone. GitHub releases and annotated tags record the published versions. [Release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases)
 
 ### Verified completion
 
@@ -13,6 +13,10 @@ This version of the source includes the V7 gamification and analytics milestone.
 - v3.0.0 auth and database foundation: Prisma + Postgres, secure auth, JWT cookies, middleware
 - v4.0.0 study management: subjects, chapters, notes, study sessions, mood tracking
 - v5.0.0 quiz and flashcard engine: quiz CRUD, scoring, flashcard review, spaced-repeat progress tracking, and ownership protections
+
+### v8 AI Study Assistant
+
+V8 adds local Ollama tutoring, private conversations, study material assistance, and editable drafts for quizzes, flashcards and planner tasks. The provider is disabled by default. Apply the additive Prisma migration and follow the [assistant setup and API guide](docs/assistant.md) to enable the local provider.
 
 ### v7 gamification and analytics
 
@@ -163,4 +167,4 @@ For integration and browser verification, use an isolated database whose name en
 - keep the current feature branch for the active milestone
 - do not merge into `main` until the branch has passed validation
 - do not create tags or releases until checks and integration are verified
-- Complete V7 release verification before starting V8 AI assistance.
+- Complete V8 release verification before starting V9 community features.
