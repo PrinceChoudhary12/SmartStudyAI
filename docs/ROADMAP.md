@@ -67,3 +67,7 @@ V8 builds on the published V7 baseline with cloud-disabled local Ollama, private
 ## V9 Community and multiplayer
 
 V9 builds on the published V8 release with adult-cohort access, opt-in discovery, friendships, messaging, study groups, resources, asynchronous quizzes and Number Sequence, shared study, XP leaderboards, notifications, blocking and audited report decisions. See the [community guide](community.md). V10 covers administration, security hardening and production readiness.
+
+## V10 operations and public deployment
+
+V10 introduces audited administrator controls, production configuration, image and secret gates, HTTPS staging, and recovery tooling. The [production runbook](production.md) records the configuration and the [hosting review](hosting-review.md) records options. Infrastructure approval, public acceptance and the final release remain separate gates.

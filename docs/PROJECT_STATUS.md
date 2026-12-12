@@ -153,3 +153,16 @@ V8 started from the clean, published V7 baseline at `d4a622f`. The baseline pass
 - Baseline verification passed all 73 unit and API tests and five Chromium scenarios. V9 adds community authorization and collaboration coverage and a four-account Chromium journey.
 - A fresh PostgreSQL 16 database applied all ten migrations. An independent V8 upgrade preserved all 16 seeded historical rows across accounts, academic profiles, notes, focus sessions, quiz results, flashcards, Brain Gym, XP, achievements, goals and AI chat.
 - Community use requires operator-approved adult enrollment. See the [community guide](community.md) for operational and moderation requirements before public hosting.
+
+## V10 production candidate
+
+- V9 baseline verified at `9eb66c16305cd7355fc74510f89ba0dda7909c8e`. The baseline passed 78 unit and API tests and six Chromium scenarios.
+- Isolated HTTPS staging on `https://localhost:58443` applied 11 migrations and passed authentication, onboarding, persistence, readiness, and disabled-community checks. The first backup and restore drill completed in 2 seconds. The controlled API failure and restoration of the recorded working image completed in 8 seconds.
+- The 1, 5 and 15 client read workload completed without request errors. On the minimal runtime image the measured p95 was 5, 13 and 22 ms on local Docker Desktop. These values describe short staging bursts only.
+- Container advisory scans originally found vulnerable image packages. The minimal distroless API and Alpine runtime with a patched Nginx package yielded zero HIGH or CRITICAL Trivy findings in the ARM64 API and frontend scans.
+- The operator must approve and provision a public target, supply reviewed privacy and terms notices, staff moderation before opening community, and configure actual alerts and backup retention. See the [production runbook](production.md) and [hosting review](hosting-review.md).
+- The V9-to-V10 upgrade comparison preserved all 24 seeded historical rows, including learning, private AI and community records. Authentication and a saved private note worked against the separately restored database.
+- The distroless API and patched Nginx targets also built for AMD64 and produced zero HIGH or CRITICAL Trivy findings. The source secret scan reported no findings.
+- CPU-only staging verified genuine Ollama streaming and persistence through HTTPS. Quiz draft generation timed out at both 60 and 120 seconds, so the staging draft smoke and final production AI performance gate remain incomplete.
+- A separate native V10 run with cloud-disabled Ollama `qwen2.5:1.5b` passed four real requests, covering streaming, durable history, and all three explicitly confirmed draft types. Ollama recorded 774 input and 312 output tokens. This verifies the V10 adapter and workflows. The target inference host still has to pass its own latency and readiness checks.
+- Offline operator bootstrap, its audit record, and protection against revoking the final administrator passed against the isolated upgraded database.
