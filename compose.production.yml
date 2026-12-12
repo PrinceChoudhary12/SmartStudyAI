@@ -1,0 +1,68 @@
+name: smartstudy-production
+
+services:
+  migrate:
+    profiles: [operations]
+    image: ${API_IMAGE:?Provide an approved immutable API image digest}
+    command: ['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy']
+    environment:
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?Provide the migration connection URL}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+  api:
+    image: ${API_IMAGE:?Provide an approved immutable API image digest}
+    environment:
+      APP_ENV: production
+      BIND_HOST: 127.0.0.1
+      PORT: 5000
+      TRUSTED_PROXY: loopback
+      AUTH_SECRET: ${PRODUCTION_AUTH_SECRET:?Provide a generated signing secret}
+      DATABASE_URL: ${PRODUCTION_DATABASE_URL:?Provide the least-privilege TLS database URL}
+      WEB_ORIGIN: ${PRODUCTION_ORIGIN:?Provide the approved HTTPS origin}
+      CORS_ORIGIN: ${PRODUCTION_ORIGIN:?Provide the approved HTTPS origin}
+      COMMUNITY_ENABLED: ${PRODUCTION_COMMUNITY_ENABLED:-false}
+      AI_PROVIDER: ${PRODUCTION_AI_PROVIDER:-disabled}
+    ports: ['${PRODUCTION_HTTPS_BIND:-127.0.0.1}:${PRODUCTION_HTTPS_PORT:-8443}:8443']
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    stop_grace_period: 20s
+
+  web:
+    image: ${WEB_IMAGE:?Provide an approved immutable frontend image digest}
+    network_mode: service:api
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - ${PRODUCTION_TLS_DIR:?Provide the certificate directory}:/run/smartstudy-tls:ro
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+  ollama:
+    profiles: [ai]
+    image: ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    environment:
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_NO_CLOUD: '1'
+    network_mode: service:api
+    volumes:
+      - models:/root/.ollama
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+volumes:
+  models:

@@ -1,0 +1,73 @@
+name: Container candidate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  containers:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            architecture: amd64
+          - runner: ubuntu-24.04-arm
+            architecture: arm64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build commit-labeled images
+        run: |
+          set -euo pipefail
+          for target in api web; do
+            docker build --target "$target" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "smartstudy-$target:$GITHUB_SHA" .
+          done
+      - name: Install checksum-verified Trivy
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          set -euo pipefail
+          base=https://github.com/aquasecurity/trivy/releases/download/v0.77.0
+          case "$ARCHITECTURE" in amd64) asset=trivy_0.77.0_Linux-64bit.tar.gz;; arm64) asset=trivy_0.77.0_Linux-ARM64.tar.gz;; *) exit 2;; esac
+          curl -fSsLO "$base/$asset"
+          curl -fSsLO "$base/trivy_0.77.0_checksums.txt"
+          grep -F "  $asset" trivy_0.77.0_checksums.txt | sha256sum -c -
+          tar -xzf "$asset" trivy
+          echo "$PWD" >> "$GITHUB_PATH"
+          rm "$asset" trivy_0.77.0_checksums.txt
+      - name: Scan source and runtime images
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          trivy fs --scanners secret --exit-code 1 --format json -o evidence/secrets.json --skip-dirs .git --skip-dirs evidence .
+          for target in api web; do
+            trivy image --scanners vuln --severity HIGH,CRITICAL --format json --output "evidence/$target-vulnerabilities.json" "smartstudy-$target:$GITHUB_SHA"
+            docker image inspect --format '{{.Id}} {{.Architecture}} {{.Config.User}}' "smartstudy-$target:$GITHUB_SHA" > "evidence/$target-image.txt"
+          done
+      - name: Gate deployable archives on vulnerability review
+        run: |
+          set -euo pipefail
+          for target in api web; do
+            jq -e '[.Results[]?.Vulnerabilities[]?] | length == 0' "evidence/$target-vulnerabilities.json"
+            docker save "smartstudy-$target:$GITHUB_SHA" | gzip -n > "evidence/$target.tar.gz"
+          done
+          (cd evidence && sha256sum *.tar.gz > SHA256SUMS)
+      - name: Upload scan evidence and accepted image archives
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smartstudy-${{ matrix.architecture }}-${{ github.sha }}
+          path: |
+            evidence/*-vulnerabilities.json
+            evidence/*-image.txt
+            evidence/*.tar.gz
+            evidence/SHA256SUMS
+          if-no-files-found: warn
+          retention-days: 14
