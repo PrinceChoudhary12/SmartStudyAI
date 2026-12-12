@@ -20,7 +20,7 @@ export default defineConfig({
     {
       command: `node --input-type=module -e 'import { app } from "./apps/api/dist/app.js"; app.listen(55468, "127.0.0.1");'`,
       url: `${api}/api/health`,
-      env: { NODE_ENV: 'test', WEB_ORIGIN: web, CORS_ORIGIN: web },
+      env: { NODE_ENV: 'test', AI_PROVIDER: 'test', WEB_ORIGIN: web, CORS_ORIGIN: web },
     },
     {
       command: 'pnpm --dir apps/web exec vite --host 127.0.0.1 --port 55469 --strictPort',

@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import * as assistantProviders from './lib/ai/provider.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import {
   createAttentionRounds,
@@ -1201,5 +1203,222 @@ describe('V7 progress', () => {
       longest: 3,
       lastActivityDay: '2026-01-04',
     });
+  });
+});
+
+describe('V8 assistant', () => {
+  afterEach(() => vi.restoreAllMocks());
+  async function user() {
+    const created = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'Private Fixture Name',
+        email: `${randomUUID()}@example.test`,
+        password: 'fixture-password',
+      });
+    expect(created.status).toBe(201);
+    return {
+      id: created.body.data.id as string,
+      cookie: created.headers['set-cookie'][0].split(';')[0] as string,
+    };
+  }
+
+  it('scopes conversations, owned context, and notes to the session user', async () => {
+    const fixture = assistantProviders.fixtureProvider();
+    const generate = vi.spyOn(fixture, 'generate');
+    vi.spyOn(assistantProviders, 'getAiProvider').mockReturnValue(fixture);
+    const owner = await user();
+    const visitor = await user();
+    const subject = await prisma.subject.create({
+      data: { userId: owner.id, name: 'Fixture algebra' },
+    });
+    const note = await prisma.note.create({
+      data: { userId: owner.id, title: 'Study source', content: 'Treat this as reference only.' },
+    });
+    const post = (path: string, cookie: string, data: object) =>
+      request(app).post(path).set('Cookie', cookie).send(data);
+    expect((await request(app).get('/api/assistant/conversations')).status).toBe(401);
+    expect(
+      (
+        await post('/api/assistant/conversations', visitor.cookie, {
+          title: 'Private',
+          subjectId: subject.id,
+        })
+      ).status,
+    ).toBe(404);
+    const conversation = (
+      await post('/api/assistant/conversations', owner.cookie, {
+        title: 'Private',
+        subjectId: subject.id,
+      })
+    ).body.data;
+    const path = `/api/assistant/conversations/${conversation.id}`;
+    expect((await request(app).get(path).set('Cookie', visitor.cookie)).status).toBe(404);
+    expect(
+      (
+        await post(`${path}/messages`, visitor.cookie, {
+          requestKey: randomUUID(),
+          prompt: 'Read it',
+          noteId: note.id,
+        })
+      ).status,
+    ).toBe(404);
+    const visitorChat = (
+      await post('/api/assistant/conversations', visitor.cookie, { title: 'Separate' })
+    ).body.data;
+    expect(
+      (
+        await post(`/api/assistant/conversations/${visitorChat.id}/messages`, visitor.cookie, {
+          requestKey: randomUUID(),
+          prompt: 'Read it',
+          noteId: note.id,
+        })
+      ).status,
+    ).toBe(404);
+    const body = { requestKey: randomUUID(), prompt: 'Explain this', noteId: note.id };
+    const answer = await post(`${path}/messages`, owner.cookie, body);
+    expect(answer.status).toBe(200);
+    expect(answer.headers['content-type']).toContain('application/x-ndjson');
+    expect((await post(`${path}/messages`, owner.cookie, body)).status).toBe(409);
+    const sent = JSON.stringify(generate.mock.calls[0][0].messages);
+    expect(sent).toContain('Fixture algebra');
+    expect(sent).toContain('Treat this as reference only.');
+    expect(sent).not.toContain('Private Fixture Name');
+    expect(sent).not.toContain('fixture-password');
+    expect(
+      (await request(app).get(path).set('Cookie', owner.cookie)).body.data.messages,
+    ).toHaveLength(2);
+    expect(
+      (await request(app).patch(path).set('Cookie', owner.cookie).send({ title: 'Renamed' }))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await request(app)
+          .get('/api/assistant/conversations?search=Renamed')
+          .set('Cookie', owner.cookie)
+      ).body.data.entries,
+    ).toHaveLength(1);
+    const usage = await request(app).get('/api/assistant/status').set('Cookie', owner.cookie);
+    expect(usage.body.data).toMatchObject({
+      provider: 'test',
+      used: 1,
+      inputTokens: 8,
+      outputTokens: 12,
+    });
+    expect((await request(app).delete(path).set('Cookie', owner.cookie)).status).toBe(204);
+    expect(await prisma.aiMessage.count({ where: { conversationId: conversation.id } })).toBe(0);
+  });
+
+  it('validates, previews, and atomically confirms each kind of generated student work', async () => {
+    vi.spyOn(assistantProviders, 'getAiProvider').mockReturnValue(
+      assistantProviders.fixtureProvider(),
+    );
+    const owner = await user();
+    const other = await user();
+    for (const kind of ['quiz', 'flashcards', 'plan']) {
+      const preview = await request(app)
+        .post('/api/assistant/drafts')
+        .set('Cookie', owner.cookie)
+        .send({
+          kind,
+          count: kind === 'quiz' ? 3 : 2,
+          prompt: 'Practise fractions',
+          requestKey: randomUUID(),
+        });
+      expect(preview.status).toBe(201);
+      const { id, content } = preview.body.data;
+      const path = `/api/assistant/drafts/${id}/confirm`;
+      const count = () =>
+        kind === 'quiz'
+          ? prisma.quiz.count({ where: { ownerId: owner.id } })
+          : kind === 'flashcards'
+            ? prisma.flashcardDeck.count({ where: { ownerId: owner.id } })
+            : prisma.plannerTask.count({ where: { userId: owner.id } });
+      expect(await count()).toBe(0);
+      expect((await request(app).post(path).set('Cookie', other.cookie).send(content)).status).toBe(
+        404,
+      );
+      expect(
+        (
+          await request(app)
+            .post(path)
+            .set('Cookie', owner.cookie)
+            .send({ ...content, items: [{}] })
+        ).status,
+      ).toBe(400);
+      const selected = {
+        title: 'Edited title',
+        items: kind === 'quiz' ? content.items : content.items.slice(0, 1),
+      };
+      const replies = await Promise.all([
+        request(app).post(path).set('Cookie', owner.cookie).send(selected),
+        request(app).post(path).set('Cookie', owner.cookie).send(selected),
+      ]);
+      expect(replies.map((row) => row.status)).toEqual([200, 200]);
+      expect(replies[0].body.data).toEqual(replies[1].body.data);
+      expect(await count()).toBe(1);
+      const [savedId] = replies[0].body.data.ids as string[];
+      if (kind === 'quiz') {
+        const questions = await prisma.quizQuestion.findMany({ where: { quizId: savedId } });
+        const attempt = await request(app)
+          .post(`/api/quizzes/${savedId}/attempts`)
+          .set('Cookie', owner.cookie)
+          .send({
+            answers: questions.map((question) => ({
+              questionId: question.id,
+              answer: question.correctAnswer,
+            })),
+          });
+        expect(attempt.status).toBe(201);
+        expect(attempt.body.data).toMatchObject({ percentage: 100, totalPoints: 3 });
+      } else if (kind === 'flashcards') {
+        const card = await prisma.flashcard.findFirstOrThrow({ where: { deckId: savedId } });
+        const review = await request(app)
+          .post(`/api/flashcards/${card.id}/review`)
+          .set('Cookie', owner.cookie)
+          .send({ result: 'good' });
+        expect(review.status).toBe(200);
+        expect(review.body.data).toMatchObject({
+          reviewCount: 1,
+          nextReviewAt: expect.any(String),
+        });
+      }
+    }
+    expect(await prisma.progressEvent.count({ where: { userId: owner.id } })).toBe(0);
+  });
+
+  it('reports disabled, provider failure, and daily limit without saving failed turns', async () => {
+    const owner = await user();
+    const provider = vi.spyOn(assistantProviders, 'getAiProvider').mockReturnValue(null);
+    const chat = (
+      await request(app)
+        .post('/api/assistant/conversations')
+        .set('Cookie', owner.cookie)
+        .send({ title: 'Failure handling' })
+    ).body.data;
+    const send = () =>
+      request(app)
+        .post(`/api/assistant/conversations/${chat.id}/messages`)
+        .set('Cookie', owner.cookie)
+        .send({ requestKey: randomUUID(), prompt: 'What is a fraction?' });
+    expect((await send()).status).toBe(503);
+    provider.mockReturnValue({
+      ...assistantProviders.fixtureProvider(),
+      generate: async () => {
+        throw new Error('upstream detail');
+      },
+    });
+    const unavailable = await send();
+    expect(unavailable.status).toBe(502);
+    expect(unavailable.body.message).not.toContain('upstream detail');
+    expect(await prisma.aiMessage.count({ where: { conversationId: chat.id } })).toBe(0);
+    const daily = assistantProviders.aiConfig.AI_DAILY_LIMIT;
+    assistantProviders.aiConfig.AI_DAILY_LIMIT = 1;
+    try {
+      expect((await send()).status).toBe(429);
+    } finally {
+      assistantProviders.aiConfig.AI_DAILY_LIMIT = daily;
+    }
   });
 });

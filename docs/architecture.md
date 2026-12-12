@@ -10,4 +10,8 @@ Analytics group records in PostgreSQL by time bucket, activity and subject owner
 
 ## Release verification
 
-GitHub Actions installs the locked workspace, generates the Prisma client, applies migrations against dedicated PostgreSQL, and verifies APIs and Chromium workflows. Production startup requires explicit database configuration, HTTPS origins and a signing secret. Public deployment, community ranking and AI assistance are later roadmap milestones.
+GitHub Actions installs the locked workspace, generates the Prisma client, applies migrations against dedicated PostgreSQL, and verifies APIs and Chromium workflows. Production startup requires explicit database configuration, HTTPS origins and a signing secret. Public deployment and community ranking are later roadmap milestones.
+
+## AI Study Assistant
+
+The assistant isolates the local provider behind the API. PostgreSQL stores owner-scoped conversations, drafts and request usage. Generation uses bounded provider calls and validates structured output before transactional confirmation. The [assistant guide](assistant.md) describes the data flow and trust boundaries.

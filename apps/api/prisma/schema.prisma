@@ -8,6 +8,9 @@ datasource db {
 }
 
 model User {
+  aiConversations    AiConversation[]
+  aiRequests         AiRequest[]
+  aiDrafts           AiDraft[]
   id                 String              @id @default(cuid())
   name               String              @db.VarChar(100)
   email              String              @unique @db.VarChar(255)
@@ -91,20 +94,21 @@ enum AcademicSystem {
 }
 
 model Subject {
-  id             String          @id @default(cuid())
-  userId         String
-  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name           String          @db.VarChar(100)
-  description    String?         @db.VarChar(500)
-  color          String?         @db.VarChar(7)
-  chapters       Chapter[]
-  notes          Note[]
-  studySessions  StudySession[]
-  quizzes        Quiz[]
-  flashcardDecks FlashcardDeck[]
-  plannerTasks   PlannerTask[]
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  aiConversations AiConversation[]
+  id              String           @id @default(cuid())
+  userId          String
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String           @db.VarChar(100)
+  description     String?          @db.VarChar(500)
+  color           String?          @db.VarChar(7)
+  chapters        Chapter[]
+  notes           Note[]
+  studySessions   StudySession[]
+  quizzes         Quiz[]
+  flashcardDecks  FlashcardDeck[]
+  plannerTasks    PlannerTask[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   @@index([userId])
 }
@@ -177,6 +181,7 @@ model MoodEntry {
 }
 
 model Quiz {
+  aiGenerated Boolean        @default(false)
   id          String         @id @default(cuid())
   title       String         @db.VarChar(150)
   description String?        @db.VarChar(1000)
@@ -233,6 +238,7 @@ model QuizAttempt {
 }
 
 model FlashcardDeck {
+  aiGenerated Boolean     @default(false)
   id          String      @id @default(cuid())
   title       String      @db.VarChar(150)
   description String?     @db.VarChar(1000)
@@ -420,4 +426,71 @@ model AchievementUnlock {
   createdAt DateTime @default(now())
 
   @@id([userId, code])
+}
+
+model AiConversation {
+  id        String      @id @default(cuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String      @db.VarChar(100)
+  subjectId String?
+  subject   Subject?    @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  messages  AiMessage[]
+
+  @@index([userId, updatedAt, id])
+}
+
+enum AiRole {
+  user
+  assistant
+}
+
+model AiMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           AiRole
+  text           String
+  createdAt      DateTime       @default(now())
+
+  @@index([conversationId, createdAt, id])
+}
+
+model AiRequest {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requestKey   String   @db.VarChar(36)
+  state        String   @default("pending") @db.VarChar(16)
+  model        String   @db.VarChar(100)
+  inputTokens  Int?
+  outputTokens Int?
+  createdAt    DateTime @default(now())
+  leaseUntil   DateTime
+
+  @@unique([userId, requestKey])
+  @@index([userId, createdAt])
+  @@index([state, leaseUntil])
+}
+
+enum AiDraftKind {
+  quiz
+  flashcards
+  plan
+}
+
+model AiDraft {
+  id          String      @id @default(cuid())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind        AiDraftKind
+  subjectId   String?
+  content     Json
+  constraints Json?
+  saved       Json?
+  createdAt   DateTime    @default(now())
+
+  @@index([userId, createdAt])
 }

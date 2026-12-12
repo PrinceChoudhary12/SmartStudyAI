@@ -565,6 +565,9 @@ export function ProgressPage() {
             Study goals
           </Link>
         </div>
+        <Link className="btn btn-secondary" to="/assistant?mode=doubt">
+          Ask about a study topic
+        </Link>
       </header>
       {summary.data ? (
         <section

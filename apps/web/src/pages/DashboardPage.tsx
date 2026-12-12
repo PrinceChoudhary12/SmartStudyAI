@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { ProgressSnapshot } from './ProgressPages';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -223,6 +224,9 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
 
       <ProgressSnapshot />
 
+      <Link className="text-action" to="/assistant">
+        Open study assistant
+      </Link>
       <section className="dashboard-quick-actions" aria-label="Quick actions">
         <button type="button" onClick={() => onNavigate('planner')}>
           <span aria-hidden="true">＋</span>

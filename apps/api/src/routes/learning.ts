@@ -187,6 +187,7 @@ function normalizeQuestionData(question: z.infer<typeof questionBaseSchema>) {
 }
 
 function buildPublicQuiz(quiz: {
+  aiGenerated: boolean;
   id: string;
   title: string;
   description: string | null;
@@ -209,6 +210,7 @@ function buildPublicQuiz(quiz: {
   return {
     id: quiz.id,
     title: quiz.title,
+    aiGenerated: quiz.aiGenerated,
     description: quiz.description,
     subjectId: quiz.subjectId,
     chapterId: quiz.chapterId,
@@ -685,7 +687,11 @@ learningRouter.post('/quizzes/:quizId/attempts', async (req, res) => {
         completedAt: now,
       },
     });
-    if (quiz.questions.length >= 3 && normalizedAnswers.length === quiz.questions.length) {
+    if (
+      !quiz.aiGenerated &&
+      quiz.questions.length >= 3 &&
+      normalizedAnswers.length === quiz.questions.length
+    ) {
       await recordProgress(tx, {
         userId,
         kind: 'quiz',
@@ -816,6 +822,7 @@ learningRouter.get('/flashcard-decks', async (req, res) => {
     data: decks.map((deck) => ({
       id: deck.id,
       title: deck.title,
+      aiGenerated: deck.aiGenerated,
       description: deck.description,
       subjectId: deck.subjectId,
       chapterId: deck.chapterId,
@@ -873,6 +880,7 @@ learningRouter.post('/flashcard-decks', async (req, res) => {
     data: {
       id: deck.id,
       title: deck.title,
+      aiGenerated: deck.aiGenerated,
       description: deck.description,
       subjectId: deck.subjectId,
       chapterId: deck.chapterId,
@@ -895,6 +903,7 @@ learningRouter.get('/flashcard-decks/:id', async (req, res) => {
     data: {
       id: deck.id,
       title: deck.title,
+      aiGenerated: deck.aiGenerated,
       description: deck.description,
       subjectId: deck.subjectId,
       chapterId: deck.chapterId,
@@ -1166,7 +1175,10 @@ learningRouter.post('/flashcards/:id/review', async (req, res) => {
         lastReviewedAt: now,
       },
     });
-    if (!existingProgress?.nextReviewAt || existingProgress.nextReviewAt <= now) {
+    if (
+      !card.deck.aiGenerated &&
+      (!existingProgress?.nextReviewAt || existingProgress.nextReviewAt <= now)
+    ) {
       await recordProgress(tx, {
         userId,
         kind: 'review',

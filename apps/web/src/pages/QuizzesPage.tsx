@@ -1,8 +1,10 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 type QuestionType = 'single_choice' | 'true_false';
 type QuizSummary = {
+  aiGenerated?: boolean;
   id: string;
   title: string;
   description: string | null;
@@ -303,6 +305,9 @@ export function QuizzesPage() {
         >
           {showCreate ? 'Close form' : 'Create quiz'}
         </button>
+        <Link className="btn btn-secondary" to="/assistant?mode=quiz">
+          Generate quiz draft
+        </Link>
       </header>
       {error ? (
         <p className="inline-error" role="alert">
@@ -445,6 +450,7 @@ export function QuizzesPage() {
                 </span>
               </div>
               <h3>{quiz.title}</h3>
+              {quiz.aiGenerated && <p>AI-generated quiz</p>}
               <p>
                 {quiz.description ||
                   (quiz.subjectId

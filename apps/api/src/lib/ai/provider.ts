@@ -1,0 +1,156 @@
+import { z } from 'zod';
+
+export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
+type Draft = { kind: 'quiz' | 'flashcards' | 'plan'; count: number; schema: object };
+export type Generation = { text: string; inputTokens?: number; outputTokens?: number };
+export type GenerateOptions = {
+  messages: Message[];
+  signal: AbortSignal;
+  onText?: (text: string) => void;
+  draft?: Draft;
+};
+export interface Provider {
+  mode: 'ollama' | 'test';
+  model: string;
+  generate(options: GenerateOptions): Promise<Generation>;
+}
+
+const configSchema = z.object({
+  AI_PROVIDER: z.enum(['disabled', 'ollama', 'test']).default('disabled'),
+  AI_MODEL: z.enum(['qwen2.5:1.5b', 'qwen2.5:7b']).default('qwen2.5:1.5b'),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(60_000),
+  AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(1000).default(100),
+  AI_DAILY_LIMIT: z.coerce.number().int().min(1).max(30).default(10),
+});
+
+export function loadAiConfig(values: NodeJS.ProcessEnv) {
+  const config = configSchema.parse(values);
+  if (config.AI_PROVIDER === 'test' && values.NODE_ENV !== 'test')
+    throw new Error('The fixture AI provider requires NODE_ENV=test.');
+  return config;
+}
+export const aiConfig = loadAiConfig(process.env);
+
+const packet = z.object({
+  message: z.object({ content: z.string() }).optional(),
+  done: z.boolean(),
+  done_reason: z.string().optional(),
+  prompt_eval_count: z.number().int().nonnegative().optional(),
+  eval_count: z.number().int().nonnegative().optional(),
+});
+
+export function ollamaProvider(model: string, client: typeof fetch = fetch): Provider {
+  return {
+    mode: 'ollama',
+    model,
+    async generate({ messages, signal, onText, draft }) {
+      const response = await client('http://127.0.0.1:11434/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        redirect: 'error',
+        signal,
+        body: JSON.stringify({
+          model,
+          messages,
+          stream: true,
+          ...(draft ? { format: draft.schema } : {}),
+          options: {
+            num_ctx: 8192,
+            num_predict: draft ? 2500 : 1000,
+            temperature: draft ? 0.1 : 0.4,
+          },
+          keep_alive: '2m',
+        }),
+      });
+      if (!response.ok || !response.body) {
+        await response.body?.cancel();
+        throw new Error('Local model unavailable');
+      }
+      let text = '';
+      let pending = '';
+      let complete: z.infer<typeof packet> | undefined;
+      const decoder = new TextDecoder();
+      const handleLine = (line: string) => {
+        if (!line.trim()) return;
+        if (complete) throw new Error('Unexpected provider output');
+        const parsed = packet.parse(JSON.parse(line));
+        const content = parsed.message?.content ?? '';
+        if (text.length + content.length > 20_000) throw new Error('Output limit reached');
+        text += content;
+        if (content) onText?.(content);
+        if (parsed.done) complete = parsed;
+      };
+      const reader = response.body.getReader();
+      try {
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          pending += decoder.decode(chunk.value, { stream: true });
+          if (pending.length > 65_536) throw new Error('Provider packet too large');
+          const lines = pending.split('\n');
+          pending = lines.pop() ?? '';
+          for (const line of lines) handleLine(line);
+        }
+        handleLine(pending + decoder.decode());
+      } finally {
+        await reader.cancel().catch(() => undefined);
+        reader.releaseLock();
+      }
+      if (!complete || complete.done_reason === 'length' || !text.trim())
+        throw new Error('Incomplete provider output');
+      return {
+        text: text.trim(),
+        inputTokens: complete.prompt_eval_count,
+        outputTokens: complete.eval_count,
+      };
+    },
+  };
+}
+
+export function fixtureProvider(): Provider {
+  if (process.env.NODE_ENV !== 'test') throw new Error('Test fixture unavailable.');
+  return {
+    mode: 'test',
+    model: 'test-fixture',
+    async generate({ signal, onText, draft }) {
+      signal.throwIfAborted();
+      if (!draft) {
+        const text = 'Test fixture response. A fraction describes equal parts of a whole.';
+        onText?.(text);
+        return { text, inputTokens: 8, outputTokens: 12 };
+      }
+      const items = Array.from({ length: draft.count }, (_, index) => {
+        if (draft.kind === 'quiz')
+          return {
+            question: `Fixture question ${index + 1}?`,
+            options: ['One', 'Two', 'Three'],
+            correctIndex: 0,
+            explanation: 'Fixture explanation.',
+          };
+        if (draft.kind === 'flashcards')
+          return { front: `Fixture card ${index + 1}`, back: 'Fixture answer' };
+        return {
+          title: `Fixture task ${index + 1}`,
+          description: 'Practice example',
+          durationMinutes: 25,
+        };
+      });
+      return {
+        text: JSON.stringify({ title: 'Test fixture preview', items }),
+        inputTokens: 10,
+        outputTokens: 40,
+      };
+    },
+  };
+}
+
+const configuredProvider: Provider | null =
+  aiConfig.AI_PROVIDER === 'ollama'
+    ? ollamaProvider(aiConfig.AI_MODEL)
+    : aiConfig.AI_PROVIDER === 'test'
+      ? fixtureProvider()
+      : null;
+
+export function getAiProvider() {
+  return configuredProvider;
+}

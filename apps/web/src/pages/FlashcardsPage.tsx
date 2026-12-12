@@ -1,7 +1,9 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 type Deck = {
+  aiGenerated?: boolean;
   id: string;
   title: string;
   description: string | null;
@@ -289,6 +291,9 @@ export function FlashcardsPage() {
         >
           {showCreate ? 'Close form' : 'Create deck'}
         </button>
+        <Link className="btn btn-secondary" to="/assistant?mode=flashcards">
+          Generate flashcard draft
+        </Link>
       </header>
       {error ? (
         <p className="inline-error" role="alert">
@@ -384,6 +389,7 @@ export function FlashcardsPage() {
                 </span>
               </div>
               <h3>{deck.title}</h3>
+              {deck.aiGenerated && <p>AI-generated deck</p>}
               <p>
                 {deck.description ||
                   (deck.subjectId

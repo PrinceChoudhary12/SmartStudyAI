@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
@@ -139,6 +140,9 @@ export function PlannerPage() {
           <h2>Study planner</h2>
           <p>Keep deadlines and study tasks in one place.</p>
         </div>
+        <Link className="btn btn-secondary" to="/assistant?mode=plan">
+          Draft a study plan
+        </Link>
       </header>
       <section className="planner-panel">
         <div className="section-heading">

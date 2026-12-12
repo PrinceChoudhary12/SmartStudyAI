@@ -2533,3 +2533,123 @@ select:focus-visible {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.ai-workspace {
+  display: grid;
+  grid-template-columns: minmax(175px, 280px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.ai-main,
+.ai-sidebar,
+.ai-composer,
+.ai-transcript,
+.ai-preview,
+.ai-conversation-controls,
+.ai-recommendations {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.ai-sidebar summary,
+.ai-composer summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.ai-sidebar > :not(summary) {
+  margin-top: 12px;
+}
+.ai-sidebar .btn {
+  text-align: left;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ai-page h3,
+.ai-page p,
+.ai-page h4 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ai-page label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.ai-page input:not([type='checkbox']),
+.ai-page textarea,
+.ai-page select {
+  color: var(--text);
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  max-width: 100%;
+  width: 100%;
+  font: inherit;
+}
+.ai-page textarea {
+  resize: vertical;
+}
+.ai-page .ai-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ai-fields,
+.ai-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ai-fields > label {
+  flex: 1 1 130px;
+}
+.ai-nav-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.ai-nav-list [aria-current='true'] {
+  border-color: var(--primary);
+}
+.ai-transcript article {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-width: 0;
+}
+.ai-markdown p,
+.ai-markdown h4 {
+  margin: 8px 0;
+  white-space: pre-wrap;
+}
+.ai-markdown pre,
+.ai-table {
+  overflow: auto;
+  max-width: 100%;
+  padding: 8px;
+  background: var(--panel-alt);
+  border-radius: 8px;
+}
+.ai-table th,
+.ai-table td {
+  padding: 5px;
+  text-align: left;
+}
+.ai-draft-item {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+@media (max-width: 720px) {
+  .ai-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

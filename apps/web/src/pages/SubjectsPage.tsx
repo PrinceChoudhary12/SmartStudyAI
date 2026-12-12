@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
@@ -149,6 +150,9 @@ export function SubjectsPage() {
           <h2>Subjects</h2>
           <p>Organize courses, chapters, and your study material.</p>
         </div>
+        <Link className="btn btn-secondary" to="/assistant?mode=explain">
+          Explain a subject
+        </Link>
       </header>
       <section className="subject-create-panel">
         <div>
