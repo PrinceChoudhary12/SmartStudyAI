@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   BrowserRouter,
   Link,
@@ -40,7 +40,7 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000
 export type NavItem = {
   id: string;
   label: string;
-  description: string;
+
   path: string;
   group: 'Learn' | 'Organize' | 'Practice' | 'Progress' | 'Community' | 'Account';
 };
@@ -58,105 +58,105 @@ const navItems: NavItem[] = [
   {
     id: 'dashboard',
     label: 'Dashboard',
-    description: 'Your study overview',
+
     path: '/',
     group: 'Learn',
   },
   {
     id: 'subjects',
     label: 'Subjects',
-    description: 'Course structure and focus areas',
+
     path: '/subjects',
     group: 'Learn',
   },
   {
     id: 'study',
     label: 'Study Timer',
-    description: 'Pomodoro and focus sessions',
+
     path: '/study',
     group: 'Learn',
   },
   {
     id: 'assistant',
     label: 'Study Assistant',
-    description: 'Contextual study help',
+
     path: '/assistant',
     group: 'Learn',
   },
   {
     id: 'planner',
     label: 'Study Planner',
-    description: 'Organize sessions and timelines',
+
     path: '/planner',
     group: 'Organize',
   },
   {
     id: 'mood',
     label: 'Mood',
-    description: 'Check-ins and motivation',
+
     path: '/mood',
     group: 'Organize',
   },
   {
     id: 'quizzes',
     label: 'Quizzes',
-    description: 'Practice and assessments',
+
     path: '/quizzes',
     group: 'Practice',
   },
   {
     id: 'flashcards',
     label: 'Flashcards',
-    description: 'Spaced repetition review',
+
     path: '/flashcards',
     group: 'Practice',
   },
   {
     id: 'brain-gym',
     label: 'Brain Gym',
-    description: 'Warm-up exercises and focus drills',
+
     path: '/brain-gym',
     group: 'Practice',
   },
   {
     id: 'progress',
     label: 'Progress',
-    description: 'Study and practice analytics',
+
     path: '/progress',
     group: 'Progress',
   },
   {
     id: 'achievements',
     label: 'Achievements',
-    description: 'Milestones and badges',
+
     path: '/achievements',
     group: 'Progress',
   },
   {
     id: 'goals',
     label: 'Study goals',
-    description: 'Daily and weekly targets',
+
     path: '/goals',
     group: 'Progress',
   },
   {
     id: 'community',
     label: 'Community',
-    description: 'Friends, groups and study challenges',
+
     path: '/community',
     group: 'Community',
   },
   {
     id: 'profile',
     label: 'Profile',
-    description: 'Course and personal details',
+
     path: '/profile',
     group: 'Account',
   },
   {
     id: 'settings',
     label: 'Settings',
-    description: 'Display and UI preferences',
+
     path: '/settings',
     group: 'Account',
   },
@@ -166,9 +166,7 @@ function NotFoundPage() {
   return (
     <div className="page-stack">
       <h2>Page not found</h2>
-      <p className="page-description">
-        The page you requested is not part of the current SmartStudy AI v2.0.0 UI foundation.
-      </p>
+      <p className="page-description">Check the address or return to your dashboard.</p>
       <Link to="/" className="btn btn-primary">
         Return to dashboard
       </Link>
@@ -209,7 +207,6 @@ function ProtectedLayout({
         {
           id: 'admin',
           label: 'Administration',
-          description: 'Operational controls',
           path: '/admin',
           group: 'Account',
         },
@@ -217,16 +214,14 @@ function ProtectedLayout({
     : navItems;
   const [communityRevision, setCommunityRevision] = useState(0);
 
-  const currentPage = useMemo(() => {
-    const normalizedPath = location.pathname === '/' ? '/' : location.pathname.replace(/\/$/, '');
-    return (
-      navItems.find(
-        (item) =>
-          item.path === normalizedPath ||
-          (item.id === 'community' && normalizedPath.startsWith('/community/')),
-      ) ?? navItems[0]
-    );
-  }, [location.pathname]);
+  const normalizedPath = location.pathname.replace(/\/$/, '') || '/';
+  const currentPage = availableNav.find(
+    (item) =>
+      item.path === normalizedPath ||
+      (item.id === 'community' && normalizedPath.startsWith('/community/')),
+  );
+  const pageLabel =
+    currentPage?.label ?? (normalizedPath === '/setup' ? 'Academic setup' : 'Workspace');
 
   const updateTheme = (nextTheme: 'light' | 'dark') => {
     window.localStorage.setItem('smartstudy-theme', nextTheme);
@@ -240,7 +235,7 @@ function ProtectedLayout({
   return (
     <AppShell
       navItems={availableNav}
-      activePage={currentPage.id}
+      activePage={currentPage?.id}
       onNavigate={(itemId) => {
         const selectedItem = availableNav.find((item) => item.id === itemId);
         if (selectedItem) {
@@ -248,7 +243,7 @@ function ProtectedLayout({
         }
         setMobileOpen(false);
       }}
-      currentPage={currentPage}
+      pageLabel={pageLabel}
       theme={theme}
       onToggleTheme={() => updateTheme(theme === 'light' ? 'dark' : 'light')}
       onLogout={onLogout}
@@ -380,19 +375,9 @@ function AppRoutes() {
 
   if (authLoading) {
     return (
-      <AppShell
-        navItems={navItems}
-        activePage="dashboard"
-        currentPage={navItems[0]}
-        onNavigate={() => undefined}
-        theme="light"
-        onToggleTheme={() => undefined}
-        mobileOpen={false}
-        onMobileOpenChange={() => undefined}
-        userName="Student"
-      >
-        <LoadingState label="Checking authentication..." />
-      </AppShell>
+      <main className="guest-surface startup-state">
+        <LoadingState label="Opening SmartStudy AI…" />
+      </main>
     );
   }
 

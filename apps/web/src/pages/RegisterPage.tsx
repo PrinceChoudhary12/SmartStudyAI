@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
+import { GuestHeader } from '../components/layout/GuestHeader';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 
@@ -61,18 +61,21 @@ export function RegisterPage({ onAuthenticated }: RegisterPageProps) {
   }
 
   return (
-    <main className="page-content">
-      <div className="page-stack" style={{ maxWidth: '480px', margin: '0 auto' }}>
-        <Card title="Create your account">
-          <p className="page-description" style={{ marginBottom: '1rem' }}>
+    <main className="guest-surface auth-page">
+      <GuestHeader />
+      <div className="auth-content">
+        <section className="auth-panel" aria-labelledby="auth-title">
+          <h1 id="auth-title">Create your account</h1>
+          <p className="page-description">
             Start building your study routine with a secure SmartStudy AI account.
           </p>
 
-          <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '1rem' }}>
-            <label style={{ display: 'grid', gap: '0.5rem' }}>
+          <form onSubmit={handleSubmit} className="auth-form">
+            <label>
               <span>Full name</span>
               <input
                 type="text"
+                autoComplete="name"
                 value={formValues.name}
                 onChange={(event) =>
                   setFormValues((current) => ({ ...current, name: event.target.value }))
@@ -82,10 +85,11 @@ export function RegisterPage({ onAuthenticated }: RegisterPageProps) {
               />
             </label>
 
-            <label style={{ display: 'grid', gap: '0.5rem' }}>
+            <label>
               <span>Email</span>
               <input
                 type="email"
+                autoComplete="email"
                 value={formValues.email}
                 onChange={(event) =>
                   setFormValues((current) => ({ ...current, email: event.target.value }))
@@ -95,10 +99,11 @@ export function RegisterPage({ onAuthenticated }: RegisterPageProps) {
               />
             </label>
 
-            <label style={{ display: 'grid', gap: '0.5rem' }}>
+            <label>
               <span>Password</span>
               <input
                 type="password"
+                autoComplete="new-password"
                 value={formValues.password}
                 onChange={(event) =>
                   setFormValues((current) => ({ ...current, password: event.target.value }))
@@ -108,15 +113,19 @@ export function RegisterPage({ onAuthenticated }: RegisterPageProps) {
               />
             </label>
 
-            {error ? <p className="error-state">{error}</p> : null}
+            {error ? (
+              <p className="error-state" role="alert">
+                {error}
+              </p>
+            ) : null}
 
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? 'Creating account...' : 'Create account'}
             </Button>
           </form>
-        </Card>
+        </section>
 
-        <p className="page-description" style={{ textAlign: 'center' }}>
+        <p className="auth-alternate">
           Already have an account? <Link to="/login">Sign in</Link>
         </p>
       </div>

@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { WorkspaceIcon } from '../components/ui/WorkspaceIcon';
 import { ProgressSnapshot } from './ProgressPages';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -145,10 +145,12 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
   const studySeconds = sessions
     .filter((session) => session.completed)
     .reduce((sum, session) => sum + session.durationSeconds, 0);
-  const upcomingTasks = tasks
-    .filter((task) => task.dueAt && new Date(task.dueAt).getTime() >= Date.now())
+  const datedTasks = tasks
+    .filter((task) => task.dueAt !== null)
+    .sort((a, b) => Date.parse(a.dueAt ?? '') - Date.parse(b.dueAt ?? ''))
     .slice(0, 5);
-  const today = new Date().toDateString();
+  const now = new Date();
+  const today = now.toDateString();
   const dueToday = tasks.filter(
     (task) => task.dueAt && new Date(task.dueAt).toDateString() === today,
   ).length;
@@ -160,12 +162,14 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
     <div className="page-stack product-page dashboard-page">
       <section className="dashboard-welcome">
         <div>
-          <p className="eyebrow accent">Your learning day</p>
-          <h2>Good to see you, {userName}.</h2>
+          <p className="dashboard-date">
+            {new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(new Date())}
+          </p>
+          <h2>Study overview</h2>
           <p>
             {profile
               ? `${profile.course}${profile.specialization ? ` · ${profile.specialization}` : ''}`
-              : 'Your study workspace is ready.'}
+              : `Welcome, ${userName}.`}
           </p>
           {profile && (profile.currentYear || profile.currentTerm) ? (
             <p>{[profile.currentYear, profile.currentTerm].filter(Boolean).join(' · ')}</p>
@@ -189,72 +193,57 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
         </section>
       ) : null}
 
-      <section className="dashboard-stats" aria-label="Study summary">
-        <article>
-          <span className="dashboard-stat-glyph">◷</span>
-          <p>Completed study time</p>
-          <strong>{loading ? '—' : formatStudyTime(studySeconds)}</strong>
-          <small>
-            {loading
-              ? 'Loading activity'
-              : `${sessions.filter((session) => session.completed).length} saved sessions`}
-          </small>
-        </article>
-        <article>
-          <span className="dashboard-stat-glyph">▤</span>
-          <p>Your subjects</p>
-          <strong>{loading ? '—' : subjects.length}</strong>
-          <small>
-            {loading
-              ? 'Loading subjects'
-              : subjects.length
-                ? 'Ready to study'
-                : 'Add your first subject'}
-          </small>
-        </article>
-        <article>
-          <span className="dashboard-stat-glyph">▦</span>
-          <p>Open tasks</p>
-          <strong>{loading ? '—' : tasks.length}</strong>
-          <small>
-            {loading ? 'Loading plan' : dueToday ? `${dueToday} due today` : 'Nothing due today'}
-          </small>
-        </article>
-      </section>
-
-      <ProgressSnapshot />
-
-      <Link className="text-action" to="/assistant">
-        Open study assistant
-      </Link>
-      <section className="dashboard-quick-actions" aria-label="Quick actions">
-        <button type="button" onClick={() => onNavigate('planner')}>
-          <span aria-hidden="true">＋</span>
-          <strong>Add a task</strong>
-          <small>Plan your next deadline</small>
-        </button>
-        <button type="button" onClick={() => onNavigate('quizzes')}>
-          <span aria-hidden="true">✓</span>
-          <strong>Practice a quiz</strong>
-          <small>{practice ? `${practice.quizzes} saved quizzes` : 'Open quizzes'}</small>
-        </button>
-        <button type="button" onClick={() => onNavigate('flashcards')}>
-          <span aria-hidden="true">▱</span>
-          <strong>Review cards</strong>
-          <small>{practice ? `${practice.decks} saved decks` : 'Open flashcards'}</small>
-        </button>
-        <button type="button" onClick={() => onNavigate('brain-gym')}>
-          <span aria-hidden="true">◇</span>
-          <strong>Brain Gym</strong>
-          <small>{practice ? `Personal bests in ${practice.bests} games` : 'Open Brain Gym'}</small>
-        </button>
-      </section>
-
       <div className="dashboard-columns">
+        <section className="dashboard-panel" aria-labelledby="dashboard-plan-heading">
+          <div className="section-heading">
+            <div>
+              <h3 id="dashboard-plan-heading">Deadlines</h3>
+            </div>
+            <button type="button" className="text-action" onClick={() => onNavigate('planner')}>
+              Open planner
+            </button>
+          </div>
+          {loading ? (
+            <p className="inline-state" role="status">
+              Loading your plan…
+            </p>
+          ) : datedTasks.length ? (
+            <ul className="dashboard-list">
+              {datedTasks.map((task) => (
+                <li key={task.id}>
+                  <span className="task-marker" />
+                  <div>
+                    <strong>{task.title}</strong>
+                    <small>
+                      {task.subjectId
+                        ? (subjectNames.get(task.subjectId) ?? 'Subject')
+                        : 'Personal task'}
+                    </small>
+                  </div>
+                  <time dateTime={task.dueAt ?? undefined}>
+                    {task.dueAt && Date.parse(task.dueAt) < now.getTime() ? 'Overdue · ' : ''}
+                    {task.dueAt && shortDate(task.dueAt)}
+                  </time>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="empty-state">
+              <h3>No scheduled deadlines</h3>
+              <p>Add a due date to a study task to see it here.</p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => onNavigate('planner')}
+              >
+                Plan a task
+              </button>
+            </div>
+          )}
+        </section>
         <section className="dashboard-panel" aria-labelledby="dashboard-subjects-heading">
           <div className="section-heading">
             <div>
-              <p className="eyebrow">Your workspace</p>
               <h3 id="dashboard-subjects-heading">Subjects</h3>
             </div>
             <button type="button" className="text-action" onClick={() => onNavigate('subjects')}>
@@ -297,65 +286,18 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
             </div>
           )}
         </section>
-
-        <section className="dashboard-panel" aria-labelledby="dashboard-plan-heading">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">Stay on track</p>
-              <h3 id="dashboard-plan-heading">Upcoming plan</h3>
-            </div>
-            <button type="button" className="text-action" onClick={() => onNavigate('planner')}>
-              Open planner
-            </button>
-          </div>
-          {loading ? (
-            <p className="inline-state" role="status">
-              Loading your plan…
-            </p>
-          ) : upcomingTasks.length ? (
-            <ul className="dashboard-list">
-              {upcomingTasks.map((task) => (
-                <li key={task.id}>
-                  <span className="task-marker" />
-                  <div>
-                    <strong>{task.title}</strong>
-                    <small>
-                      {task.subjectId
-                        ? (subjectNames.get(task.subjectId) ?? 'Subject')
-                        : 'Personal task'}
-                    </small>
-                  </div>
-                  <time dateTime={task.dueAt ?? undefined}>
-                    {task.dueAt ? shortDate(task.dueAt) : 'No date'}
-                  </time>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="empty-state">
-              <h3>Nothing on the plan yet</h3>
-              <p>Add a deadline or study task when you’re ready.</p>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => onNavigate('planner')}
-              >
-                Plan a task
-              </button>
-            </div>
-          )}
-        </section>
       </div>
 
       <section className="dashboard-panel" aria-labelledby="dashboard-activity-heading">
         <div className="section-heading">
           <div>
-            <p className="eyebrow">Your practice</p>
             <h3 id="dashboard-activity-heading">Recent study sessions</h3>
           </div>
-          <button type="button" className="text-action" onClick={() => onNavigate('study')}>
-            Study timer
-          </button>
+          {recentSessions.length > 0 && (
+            <button type="button" className="text-action" onClick={() => onNavigate('study')}>
+              Study timer
+            </button>
+          )}
         </div>
         {loading ? (
           <p className="inline-state" role="status">
@@ -388,6 +330,64 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
             </button>
           </div>
         )}
+      </section>
+      <section className="dashboard-actions" aria-labelledby="dashboard-actions-heading">
+        <h3 id="dashboard-actions-heading">Quick actions</h3>
+        <div className="dashboard-quick-actions">
+          <button type="button" onClick={() => onNavigate('planner')}>
+            <WorkspaceIcon name="planner" />
+            <strong>Add a task</strong>
+            <small>Plan your next deadline</small>
+          </button>
+          <button type="button" onClick={() => onNavigate('quizzes')}>
+            <WorkspaceIcon name="quizzes" />
+            <strong>Practice a quiz</strong>
+            <small>{practice ? `${practice.quizzes} saved quizzes` : 'Open quizzes'}</small>
+          </button>
+          <button type="button" onClick={() => onNavigate('flashcards')}>
+            <WorkspaceIcon name="flashcards" />
+            <strong>Review cards</strong>
+            <small>{practice ? `${practice.decks} saved decks` : 'Open flashcards'}</small>
+          </button>
+          <button type="button" onClick={() => onNavigate('brain-gym')}>
+            <WorkspaceIcon name="brain-gym" />
+            <strong>Brain Gym</strong>
+            <small>
+              {practice ? `Personal bests in ${practice.bests} games` : 'Open Brain Gym'}
+            </small>
+          </button>
+        </div>
+      </section>
+
+      <ProgressSnapshot />
+      <section className="dashboard-stats" aria-label="Study summary">
+        <article>
+          <p>Completed study time</p>
+          <strong>{loading ? '—' : formatStudyTime(studySeconds)}</strong>
+          <small>
+            {loading
+              ? 'Loading activity'
+              : `${sessions.filter((session) => session.completed).length} saved sessions`}
+          </small>
+        </article>
+        <article>
+          <p>Your subjects</p>
+          <strong>{loading ? '—' : subjects.length}</strong>
+          <small>
+            {loading
+              ? 'Loading subjects'
+              : subjects.length
+                ? 'Ready to study'
+                : 'Add your first subject'}
+          </small>
+        </article>
+        <article>
+          <p>Open tasks</p>
+          <strong>{loading ? '—' : tasks.length}</strong>
+          <small>
+            {loading ? 'Loading plan' : dueToday ? `${dueToday} due today` : 'Nothing due today'}
+          </small>
+        </article>
       </section>
     </div>
   );

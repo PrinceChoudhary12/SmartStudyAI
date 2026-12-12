@@ -80,8 +80,13 @@ export default function AdminPage() {
       ),
     );
   return (
-    <div className="page-stack community-workspace">
-      <h2>Administration</h2>
+    <div className="page-stack product-page community-workspace admin-workspace">
+      <header className="page-heading">
+        <div>
+          <h2>Administration</h2>
+          <p>Review service activity, manage account access, and inspect audit records.</p>
+        </div>
+      </header>
       <Feedback error={error} loading={pending} />
       {notice && <p role="status">{notice}</p>}
       <Panel title="Operations">

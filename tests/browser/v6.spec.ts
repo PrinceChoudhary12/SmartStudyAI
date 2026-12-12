@@ -70,10 +70,11 @@ test('onboarding and Attention Scan persist across logout and login', async ({ p
   await expect(attention.getByText('800', { exact: true })).toBeVisible();
 });
 
-test('signed-in routes fit four widths in both themes', async ({ page }) => {
+test('signed-in routes fit seven widths in both themes', async ({ page }) => {
+  test.setTimeout(150000);
   await onboard(page);
   await page.setViewportSize({ width: 375, height: 900 });
-  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Study overview/ })).toBeVisible();
   const menuToggle = page.locator('[aria-controls="workspace-sidebar"]');
   const firstNavigationItem = page
     .getByRole('navigation', { name: 'Main navigation' })
@@ -96,6 +97,19 @@ test('signed-in routes fit four widths in both themes', async ({ page }) => {
     await expect(menuToggle).toBeFocused();
   }
 
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const compactToggle = page.getByRole('button', { name: 'Compact navigation' });
+  await compactToggle.press('Space');
+  await expect(compactToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(firstNavigationItem).toHaveAccessibleName('Dashboard');
+  await page.reload();
+  await expect(compactToggle).toHaveAttribute('aria-pressed', 'true');
+  await compactToggle.press('Enter');
+  await expect(compactToggle).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('link', { name: 'Skip to content' }).press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  await page.goto('/');
+
   const routes = [
     '/',
     '/subjects',
@@ -115,7 +129,7 @@ test('signed-in routes fit four widths in both themes', async ({ page }) => {
   ];
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.getByRole('button', { name: 'Switch to dark theme' }).click();
-    for (const width of [375, 768, 1024, 1440]) {
+    for (const width of [360, 390, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       for (const route of routes) {
         await page.goto(route);
@@ -617,7 +631,7 @@ test('eligible students collaborate privately and a moderator can review a repor
     ];
     for (const theme of ['light', 'dark']) {
       if (theme === 'dark') await b.getByRole('button', { name: 'Switch to dark theme' }).click();
-      for (const width of [375, 768, 1024, 1440]) {
+      for (const width of [360, 390, 768, 1024, 1280, 1440, 1920]) {
         await b.setViewportSize({ width, height: 900 });
         for (const route of routes) {
           await b.goto(route);

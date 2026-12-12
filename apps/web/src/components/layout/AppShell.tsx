@@ -1,12 +1,13 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { NavItem } from '../../app/App';
+import { WorkspaceIcon } from '../ui/WorkspaceIcon';
 import { IconButton } from '../ui/IconButton';
 import { ThemeToggle } from '../ui/ThemeToggle';
 
 type AppShellProps = {
   navItems: NavItem[];
-  activePage: string;
-  currentPage: NavItem;
+  activePage?: string;
+  pageLabel: string;
   onNavigate: (pageId: string) => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
@@ -21,7 +22,7 @@ type AppShellProps = {
 export function AppShell({
   navItems,
   activePage,
-  currentPage,
+  pageLabel,
   onNavigate,
   theme,
   onToggleTheme,
@@ -32,6 +33,9 @@ export function AppShell({
   children,
   headerAction,
 }: AppShellProps) {
+  const [compact, setCompact] = useState(
+    () => localStorage.getItem('smartstudy-sidebar') === 'compact',
+  );
   const sidebar = useRef<HTMLElement>(null);
   const navigationTrigger = useRef<HTMLButtonElement | null>(null);
   const closeNavigation = () => {
@@ -50,7 +54,10 @@ export function AppShell({
   };
 
   return (
-    <div className={`app-shell ${theme}`}>
+    <div className={`app-shell ${theme}${compact ? ' sidebar-compact' : ''}`}>
+      <a className="skip-link" href="#workspace-content">
+        Skip to content
+      </a>
       <aside
         id="workspace-sidebar"
         ref={sidebar}
@@ -66,11 +73,10 @@ export function AppShell({
         }}
       >
         <div className="brand-block">
-          <div className="brand-mark">S</div>
-          <div>
-            <p className="brand-kicker">Learning platform</p>
-            <h2>SmartStudy AI</h2>
-          </div>
+          <span className="brand-mark" aria-hidden="true">
+            <WorkspaceIcon name="subjects" />
+          </span>
+          <span className="brand-name">SmartStudy AI</span>
         </div>
 
         <nav aria-label="Main navigation">
@@ -91,13 +97,11 @@ export function AppShell({
                             onNavigate(item.id);
                             if (mobileOpen) closeNavigation();
                           }}
+                          title={compact ? item.label : undefined}
                           aria-current={activePage === item.id ? 'page' : undefined}
                         >
-                          <span className={`nav-glyph nav-glyph-${item.id}`} aria-hidden="true" />
-                          <span>
-                            <strong>{item.label}</strong>
-                            <small>{item.description}</small>
-                          </span>
+                          <WorkspaceIcon name={item.id} />
+                          <span className="nav-label">{item.label}</span>
                         </button>
                       </li>
                     ))}
@@ -143,12 +147,20 @@ export function AppShell({
               aria-controls="workspace-sidebar"
               aria-expanded={mobileOpen}
             >
-              ☰
+              <WorkspaceIcon name="menu" />
             </IconButton>
-            <div>
-              <p className="eyebrow">{currentPage.label}</p>
-              <h1>SmartStudy AI</h1>
-            </div>
+            <IconButton
+              label="Compact navigation"
+              className="desktop-menu-button"
+              aria-pressed={compact}
+              onClick={() => {
+                localStorage.setItem('smartstudy-sidebar', compact ? 'expanded' : 'compact');
+                setCompact(!compact);
+              }}
+            >
+              <WorkspaceIcon name="sidebar" />
+            </IconButton>
+            <h1>{pageLabel}</h1>
           </div>
 
           <div className="topbar-right">
@@ -169,7 +181,12 @@ export function AppShell({
                 ref={accountButton}
                 aria-label={`Account for ${userName}`}
               >
-                {userName}
+                <span className="account-avatar" aria-hidden="true">
+                  {userName.trim().slice(0, 1).toUpperCase()}
+                </span>
+                <span className="account-name" aria-hidden="true">
+                  {userName}
+                </span>
               </summary>
               <div className="account-menu-panel">
                 <button type="button" onClick={() => openAccountPage('profile')}>
@@ -188,7 +205,9 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="page-content">{children}</main>
+        <main className="page-content" id="workspace-content" tabIndex={-1}>
+          {children}
+        </main>
       </div>
     </div>
   );
