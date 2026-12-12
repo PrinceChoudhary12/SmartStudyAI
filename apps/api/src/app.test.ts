@@ -1931,3 +1931,51 @@ describe('V10 operations', () => {
     ).toBeInstanceOf(Date);
   });
 });
+
+describe('self-service private account data', () => {
+  it('reauthenticates export and deletion, preserves other accounts and protects operators', async () => {
+    const password = 'test-fixture-password';
+    const passwordHash = await hashPassword(password);
+    const owner = await prisma.user.create({
+      data: {
+        email: `${randomUUID()}@privacy.example.test`,
+        name: 'Privacy fixture',
+        passwordHash,
+      },
+    });
+    const other = await prisma.user.create({
+      data: {
+        email: `${randomUUID()}@privacy.example.test`,
+        name: 'Operator fixture',
+        passwordHash,
+      },
+    });
+    await prisma.operatorAccount.create({ data: { userId: other.id, administrator: true } });
+    await prisma.note.createMany({
+      data: [
+        { userId: owner.id, title: 'Mine', content: 'My note' },
+        { userId: other.id, title: 'Other', content: 'Other note' },
+      ],
+    });
+    const cookie = (user: typeof owner) =>
+      `${env.AUTH_COOKIE_NAME}=${createAuthToken({ userId: user.id, email: user.email })}`;
+    const post = (path: string, user: typeof owner, input: object) =>
+      request(app).post(`/api/privacy/${path}`).set('Cookie', cookie(user)).send(input);
+    expect((await post('export', owner, { password: 'wrong-password' })).status).toBe(403);
+    const exported = await post('export', owner, { password });
+    expect(exported.status).toBe(200);
+    expect(exported.headers['cache-control']).toBe('no-store');
+    expect(exported.body.data.notes).toEqual([expect.objectContaining({ title: 'Mine' })]);
+    expect(exported.body.data.account).not.toHaveProperty('passwordHash');
+    expect((await post('delete', owner, { password, confirmation: 'wrong' })).status).toBe(400);
+    expect(
+      (await post('delete', other, { password, confirmation: 'DELETE MY ACCOUNT' })).status,
+    ).toBe(409);
+    expect(
+      (await post('delete', owner, { password, confirmation: 'DELETE MY ACCOUNT' })).status,
+    ).toBe(200);
+    expect((await request(app).get('/api/auth/me').set('Cookie', cookie(owner))).status).toBe(401);
+    expect(await prisma.note.count({ where: { userId: owner.id } })).toBe(0);
+    expect(await prisma.note.count({ where: { userId: other.id } })).toBe(1);
+  });
+});

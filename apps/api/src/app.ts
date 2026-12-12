@@ -1,3 +1,5 @@
+import { mountPilotFrontend } from './routes/pilot.js';
+import { privacyRouter } from './routes/privacy.js';
 import { adminRouter } from './routes/admin.js';
 import { assistantRouter } from './routes/assistant.js';
 import { communityRouter } from './routes/community/index.js';
@@ -57,6 +59,7 @@ app.use(cookieParser());
 app.use('/api', authRouter);
 app.use('/api', healthRouter);
 app.use('/api', adminRouter);
+app.use('/api', privacyRouter);
 app.use('/api', assistantRouter);
 app.use('/api', communityRouter);
 app.use('/api', progressRouter);
@@ -65,6 +68,8 @@ app.use('/api', learningRouter);
 app.use('/api', brainGymRouter);
 app.use('/api', plannerRouter);
 app.use('/api', profileRouter);
+
+if (env.DEPLOYMENT_MODE === 'pilot') mountPilotFrontend(app);
 
 app.use((error: Error, _req: Request, res: Response, next: NextFunction) => {
   if (res.headersSent) return next(error);

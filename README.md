@@ -16,7 +16,7 @@ This version of the source includes the V8 AI Study Assistant milestone. GitHub 
 
 ### V10 production candidate
 
-The production candidate adds administrator controls, strict environment checks, non-root container targets, isolated HTTPS staging, structured operational logs, and guarded delivery workflows. See the [production runbook](docs/production.md), [privacy and moderation procedures](docs/privacy-operations.md), and [hosting review](docs/hosting-review.md). Public deployment and the final release remain approval-gated.
+The production candidate adds administrator controls, strict environment checks, non-root container targets, isolated HTTPS staging, structured operational logs, and guarded delivery workflows. See the [production runbook](docs/production.md), [privacy and moderation procedures](docs/privacy-operations.md), and [hosting review](docs/hosting-review.md). Public deployment and the final release remain approval-gated. See the [card-free pilot runbook](docs/card-free-pilot.md) for a limited preview using private study tools.
 
 ### v9 Community and multiplayer
 

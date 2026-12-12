@@ -1,0 +1,33 @@
+# Reference settings. Create the service manually after approval to avoid creating a paid plan.
+services:
+  - type: web
+    name: smartstudy-pilot
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeployTrigger: 'off'
+    healthCheckPath: /api/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: production
+      - key: DEPLOYMENT_MODE
+        value: pilot
+      - key: BIND_HOST
+        value: 0.0.0.0
+      - key: TRUSTED_PROXY
+        value: none
+      - key: COMMUNITY_ENABLED
+        value: 'false'
+      - key: AI_PROVIDER
+        value: disabled
+      - key: AUTH_SECRET
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: WEB_ORIGIN
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false

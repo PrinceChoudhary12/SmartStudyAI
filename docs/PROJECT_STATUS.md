@@ -166,3 +166,11 @@ V8 started from the clean, published V7 baseline at `d4a622f`. The baseline pass
 - CPU-only staging verified genuine Ollama streaming and persistence through HTTPS. Quiz draft generation timed out at both 60 and 120 seconds, so the staging draft smoke and final production AI performance gate remain incomplete.
 - A separate native V10 run with cloud-disabled Ollama `qwen2.5:1.5b` passed four real requests, covering streaming, durable history, and all three explicitly confirmed draft types. Ollama recorded 774 input and 312 output tokens. This verifies the V10 adapter and workflows. The target inference host still has to pass its own latency and readiness checks.
 - Offline operator bootstrap, its audit record, and protection against revoking the final administrator passed against the isolated upgraded database.
+
+### Card-free pilot candidate
+
+- Render Free and Neon Free provide the documented card-free preview path. Hosted AI and public community remain disabled in pilot mode.
+- Local production-mode smoke verified same-origin assets and deep links, secure cookie flags, private note creation, account export and deletion, and separate disabled inference and community states. First readiness took 34 ms after local bind. The process used 132 MiB RSS and one database connection at the sampled point. This does not estimate Render cold starts or load capacity.
+- All 11 migrations applied to a fresh isolated PostgreSQL 16 database with strict TLS and a dedicated test CA. No migrations were added.
+- 84 unit and API tests, seven Chromium scenarios and their 51 axe scans passed locally. Build, lint, type checks, full and production audits, and source secret scan passed.
+- The existing V10 recovery drill, V9 upgrade comparison and genuine native Ollama results remain applicable historical evidence. Render, Neon, public monitoring and cloud inference have not been exercised.

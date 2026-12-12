@@ -1,0 +1,47 @@
+name: Card-free pilot delivery
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type APPROVED to deploy the tested main revision to the authorized free pilot'
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: smartstudy-card-free-pilot
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'APPROVED' && vars.PILOT_DEPLOYMENT_ENABLED == 'true'
+    environment: card-free-pilot
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify exact integrated main candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for workflow in ci.yml artifacts.yml; do
+            result=$(gh run list --repo "$GITHUB_REPOSITORY" --branch main --commit "$GITHUB_SHA" --event push --workflow "$workflow" --limit 1 --json conclusion --jq '.[0].conclusion')
+            test "$result" = success
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Trigger approved source build
+        env:
+          DEPLOY_HOOK: ${{ secrets.RENDER_PILOT_DEPLOY_HOOK }}
+        run: |
+          node --input-type=module <<'JS'
+          let hook;
+          try { hook = new URL(process.env.DEPLOY_HOOK); } catch { throw new Error('Invalid Render deploy hook settings.'); }
+          if (hook.origin !== 'https://api.render.com' || !/^\/deploy\/srv-[a-z0-9-]+$/.test(hook.pathname) || !hook.searchParams.has('key') || hook.username || hook.password) {
+            throw new Error('Invalid Render deploy hook settings.');
+          }
+          hook.searchParams.set('ref', process.env.GITHUB_SHA);
+          const response = await fetch(hook, {method:'POST', redirect:'error', signal:AbortSignal.timeout(10000)}).catch(()=>null);
+          if (!response?.ok) throw new Error('Render did not accept the authorized deployment request.');
+          await response.body?.cancel();
+          console.log('Deployment request accepted. Verify the exact revision in Render and complete the external smoke checks.');
+          JS

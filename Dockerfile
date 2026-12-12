@@ -45,3 +45,8 @@ EXPOSE 8443
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s CMD wget --no-check-certificate -q -O /dev/null https://127.0.0.1:8443/healthz || exit 1
 
 CMD ["nginx","-g","daemon off;"]
+
+FROM api AS pilot
+COPY --from=build --chown=65532:65532 /work/apps/web/dist/ /app/public/
+ENV DEPLOYMENT_MODE=pilot
+ENV BIND_HOST=0.0.0.0

@@ -9,6 +9,7 @@ const exampleAuthSecret = 'replace-with-a-long-random-secret-at-least-32-charact
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   APP_ENV: z.enum(['development', 'test', 'staging', 'production']).optional(),
+  DEPLOYMENT_MODE: z.enum(['standard', 'pilot']).default('standard'),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   BIND_HOST: z.enum(['127.0.0.1', '0.0.0.0']).default('127.0.0.1'),
   TRUSTED_PROXY: z.enum(['none', 'loopback', 'staging-edge']).default('none'),
@@ -37,6 +38,25 @@ export function loadEnvironment(values: NodeJS.ProcessEnv) {
   const stage = config.APP_ENV ?? config.NODE_ENV;
   if (config.NODE_ENV !== 'production' && stage !== config.NODE_ENV)
     throw new Error('Staging and production require NODE_ENV=production.');
+  if (config.DEPLOYMENT_MODE === 'pilot') {
+    if (
+      stage !== 'production' ||
+      config.NODE_ENV !== 'production' ||
+      config.BIND_HOST !== '0.0.0.0' ||
+      config.TRUSTED_PROXY !== 'none' ||
+      config.WEB_ORIGIN !== config.CORS_ORIGIN
+    ) {
+      throw new Error(
+        'Pilot mode requires production, one HTTPS origin, and no trusted forwarding headers.',
+      );
+    }
+    if (
+      config.COMMUNITY_ENABLED === 'true' ||
+      (values.AI_PROVIDER && values.AI_PROVIDER !== 'disabled')
+    ) {
+      throw new Error('Pilot mode requires AI and community to stay disabled.');
+    }
+  }
   if (config.NODE_ENV === 'production') {
     if (stage !== 'staging' && stage !== 'production')
       throw new Error('Invalid APP_ENV for production Node runtime.');
@@ -91,7 +111,11 @@ export function loadEnvironment(values: NodeJS.ProcessEnv) {
       throw new Error('The staging proxy is limited to isolated staging.');
     if (config.TRUSTED_PROXY === 'loopback' && config.BIND_HOST !== '127.0.0.1')
       throw new Error('A loopback proxy requires loopback API binding.');
-    if (stage === 'production' && config.TRUSTED_PROXY !== 'loopback')
+    if (
+      stage === 'production' &&
+      config.DEPLOYMENT_MODE === 'standard' &&
+      config.TRUSTED_PROXY !== 'loopback'
+    )
       throw new Error('Production requires the loopback reverse proxy.');
   }
   return {

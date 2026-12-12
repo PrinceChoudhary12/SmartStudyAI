@@ -46,3 +46,26 @@ describe('production environment', () => {
     );
   });
 });
+
+it('limits production pilot to one secure origin without inference or community', () => {
+  const config = {
+    NODE_ENV: 'production',
+    DEPLOYMENT_MODE: 'pilot',
+    BIND_HOST: '0.0.0.0',
+    AUTH_SECRET: randomBytes(32).toString('hex'),
+    DATABASE_URL: 'postgresql://test:fixture@localhost/test?sslmode=require&sslaccept=strict',
+    WEB_ORIGIN: 'https://example.test',
+    CORS_ORIGIN: 'https://example.test',
+  };
+  expect(loadEnvironment(config).DEPLOYMENT_MODE).toBe('pilot');
+  expect(() => loadEnvironment({ ...config, AI_PROVIDER: 'ollama' })).toThrow('AI and community');
+  expect(() => loadEnvironment({ ...config, COMMUNITY_ENABLED: 'true' })).toThrow(
+    'AI and community',
+  );
+  expect(() => loadEnvironment({ ...config, TRUSTED_PROXY: 'loopback' })).toThrow(
+    'trusted forwarding',
+  );
+  expect(() => loadEnvironment({ ...config, CORS_ORIGIN: 'https://other.example.test' })).toThrow(
+    'one HTTPS origin',
+  );
+});

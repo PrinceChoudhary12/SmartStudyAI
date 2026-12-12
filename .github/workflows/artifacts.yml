@@ -26,7 +26,7 @@ jobs:
       - name: Build commit-labeled images
         run: |
           set -euo pipefail
-          for target in api web; do
+          for target in api web pilot; do
             docker build --target "$target" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "smartstudy-$target:$GITHUB_SHA" .
           done
       - name: Install checksum-verified Trivy
@@ -47,14 +47,14 @@ jobs:
           set -euo pipefail
           mkdir evidence
           trivy fs --scanners secret --exit-code 1 --format json -o evidence/secrets.json --skip-dirs .git --skip-dirs evidence .
-          for target in api web; do
+          for target in api web pilot; do
             trivy image --scanners vuln --severity HIGH,CRITICAL --format json --output "evidence/$target-vulnerabilities.json" "smartstudy-$target:$GITHUB_SHA"
             docker image inspect --format '{{.Id}} {{.Architecture}} {{.Config.User}}' "smartstudy-$target:$GITHUB_SHA" > "evidence/$target-image.txt"
           done
       - name: Gate deployable archives on vulnerability review
         run: |
           set -euo pipefail
-          for target in api web; do
+          for target in api web pilot; do
             jq -e '[.Results[]?.Vulnerabilities[]?] | length == 0' "evidence/$target-vulnerabilities.json"
             docker save "smartstudy-$target:$GITHUB_SHA" | gzip -n > "evidence/$target.tar.gz"
           done
