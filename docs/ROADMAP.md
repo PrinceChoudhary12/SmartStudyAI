@@ -55,3 +55,7 @@
 ## Publication and next milestone
 
 The v6 release requires passing CI on the pull request and on integrated `main` before creating the annotated tag. V7 gamification and analytics follows v6 publication.
+
+## V7 gamification and analytics
+
+V7 follows the published v6.0.0 baseline. It introduces bounded, transactional XP rewards, level progression, achievements, UTC study streaks, configurable goals, and private learning analytics. The [progress guide](progress.md) describes the policy. GitHub pull request checks and integrated main CI gate publication. V8 AI assistance follows V7 publication.

@@ -122,3 +122,15 @@ All **three** Chrome browser scenarios passed. They cover actual game completion
 - [x] Finish final local browser and accessibility gates.
 - [x] Review the staged changes and push the feature branch.
 - GitHub records the pull request checks, integration and tagged release.
+
+## V7 release candidate
+
+The V7 branch starts from the published, annotated V6 tag at `38854bc`. The baseline frozen install, lint, type checks, 43 unit/API tests and three Chromium scenarios passed against isolated PostgreSQL. The code and migration preserve V6 history and introduce a private progress ledger without historical rewards. The [V7 progress guide](progress.md) describes the policy, storage model, API and limitations.
+
+The V7 migration was exercised both from an empty PostgreSQL database and from V6 with an existing account and focus session. The upgrade preserved the session and yielded an empty XP ledger. GitHub release checks and publication state remain authoritative.
+
+### V7 verification
+
+Local frozen installation, formatting, lint, TypeScript checks and the production build passed. Sixty unit and API tests covered reward rollback, concurrency, level and UTC boundaries, database aggregation with 1,100 records and account isolation. Four Chromium scenarios covered V6 workflows and the V7 path from onboarding through a real goal completion, a level-up, an achievement unlock, reload and two-account isolation. The responsive matrix spans 15 routes, four viewport widths and both themes (120 combinations), with axe scans of all 15 routes in both themes.
+
+Prisma validated and generated the client. All eight migrations applied to an empty database. The V6-to-V7 upgrade used the published V6 schema with a representative account and session. Both full and production dependency audits reported zero advisories for the checked lockfile. See [GitHub releases](https://github.com/PrinceChoudhary12/SmartStudyAI/releases) for publication status.

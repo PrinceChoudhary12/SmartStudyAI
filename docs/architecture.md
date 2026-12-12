@@ -1,27 +1,13 @@
-# Architecture Overview
+# Architecture overview
 
-## Monorepo structure
+SmartStudy AI is a pnpm workspace. The React and Vite web app consumes the Express JSON API with authentication cookies. The API verifies session identity and uses Prisma and PostgreSQL to scope study records to their owners. `packages/shared` contains shared game rules and contracts, alongside the configuration and UI packages.
 
-The project uses a pnpm workspace monorepo to separate concerns while keeping shared code centralized.
+## Learning records and progress
 
-- `apps/web` contains the React + TypeScript frontend
-- `apps/api` contains the Express + TypeScript backend
-- `packages/shared` contains common types and utilities
-- `packages/config` contains environment and build-related configuration
-- `packages/ui` contains reusable UI foundations for future use
+Study sessions, planner tasks, quiz attempts, flashcard progress, and Brain Gym results remain owned by their original modules. Qualifying writes also feed the progress ledger inside the source transaction. The account lock coordinates activity and goal writes, while unique database keys make rewards and unlocks idempotent. XP level thresholds and eligibility caps live in the server policy module.
 
-## Frontend
+Analytics group records in PostgreSQL by time bucket, activity and subject ownership. The progress API combines aggregates with bounded recent histories. Dedicated React routes present private progress, achievements and goals using the existing application shell. The [progress guide](progress.md) details the contracts and the distinction between historical analytics and eligible rewards.
 
-The frontend uses Vite and React. The initial foundation focuses only on a minimal page that confirms the application is running.
+## Release verification
 
-## Backend
-
-The backend uses Express with structured middleware and a health-check route. It exposes a small API surface and centralizes error handling.
-
-## Shared layer
-
-The shared package is intentionally minimal and meant for cross-app constants, response shapes, and future reusable contracts.
-
-## Future milestones
-
-This foundation intentionally excludes database, authentication, AI features, quizzes, games, and multiplayer functionality. Those belong to later roadmap milestones.
+GitHub Actions installs the locked workspace, generates the Prisma client, applies migrations against dedicated PostgreSQL, and verifies APIs and Chromium workflows. Production startup requires explicit database configuration, HTTPS origins and a signing secret. Public deployment, community ranking and AI assistance are later roadmap milestones.
