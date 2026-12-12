@@ -677,3 +677,13 @@
   border-radius: inherit;
   background: var(--primary);
 }
+
+.guest-surface .public-study-nav > .btn {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.guest-surface :is(.public-study-hero, .public-study-features, .public-policy, .auth-panel) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

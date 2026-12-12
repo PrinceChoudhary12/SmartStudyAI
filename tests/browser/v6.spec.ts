@@ -687,9 +687,15 @@ test('public landing and information pages work with keyboard and mobile viewpor
     for (const route of ['/welcome', '/login', '/register', '/privacy', '/terms']) {
       await page.goto(route);
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-        375,
-      );
+      for (const width of [360, 390, 768, 1024, 1280, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.scrollWidth), {
+            message: `${colorScheme} ${width}px ${route} should fit the viewport`,
+          })
+          .toBeLessThanOrEqual(width);
+      }
+      await page.setViewportSize({ width: 360, height: 900 });
       const axe = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
         .analyze();
