@@ -14,6 +14,7 @@ import {
   type BrainGymGameType,
 } from '@smartstudy-ai/shared';
 import { prisma } from '../lib/prisma.js';
+import { lockProgress, recordProgress } from '../lib/progress.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const brainGymRouter = Router();
@@ -90,6 +91,7 @@ type CalculatedResult = {
   moves?: number;
   attempts?: number;
   falseStarts: number;
+  reactionAverageMs?: number;
 };
 
 function calculateSubmission(body: z.infer<typeof submissionSchema>): CalculatedResult | null {
@@ -209,6 +211,9 @@ function calculateSubmission(body: z.infer<typeof submissionSchema>): Calculated
     accuracy: scored.accuracy,
     durationMs: body.durationMs,
     attempts: body.reactionTimesMs.length,
+    reactionAverageMs: Math.round(
+      body.reactionTimesMs.reduce((sum, time) => sum + time, 0) / body.reactionTimesMs.length,
+    ),
     falseStarts: body.falseStarts,
   };
 }
@@ -285,8 +290,21 @@ brainGymRouter.post('/brain-gym/results', async (req, res) => {
       .json({ success: false, message: 'The submitted game trace is invalid or incomplete.' });
   }
 
-  const result = await prisma.brainGymResult.create({
-    data: { ...calculated, userId: req.user!.id },
+  const userId = req.user!.id;
+  const result = await prisma.$transaction(async (tx) => {
+    await lockProgress(tx, userId);
+    const now = new Date();
+    const saved = await tx.brainGymResult.create({
+      data: { ...calculated, userId, createdAt: now },
+    });
+    await recordProgress(tx, {
+      userId,
+      kind: 'game',
+      sourceId: saved.id,
+      repeatKey: saved.gameType,
+      now,
+    });
+    return saved;
   });
 
   return res.status(201).json({

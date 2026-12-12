@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
+import { lockProgress, recordProgress } from '../lib/progress.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const learningRouter = Router();
@@ -668,17 +669,34 @@ learningRouter.post('/quizzes/:quizId/attempts', async (req, res) => {
     };
   });
 
-  const attempt = await prisma.quizAttempt.create({
-    data: {
-      quizId: quiz.id,
-      userId: req.user!.id,
-      score,
-      totalPoints,
-      percentage: totalPoints === 0 ? 0 : Math.round((score / totalPoints) * 100),
-      answers: normalizedAnswers as Prisma.InputJsonValue,
-      startedAt: new Date(),
-      completedAt: new Date(),
-    },
+  const userId = req.user!.id;
+  const attempt = await prisma.$transaction(async (tx) => {
+    await lockProgress(tx, userId);
+    const now = new Date();
+    const attempt = await tx.quizAttempt.create({
+      data: {
+        quizId: quiz.id,
+        userId: req.user!.id,
+        score,
+        totalPoints,
+        percentage: totalPoints === 0 ? 0 : Math.round((score / totalPoints) * 100),
+        answers: normalizedAnswers as Prisma.InputJsonValue,
+        startedAt: now,
+        completedAt: now,
+      },
+    });
+    if (quiz.questions.length >= 3 && normalizedAnswers.length === quiz.questions.length) {
+      await recordProgress(tx, {
+        userId,
+        kind: 'quiz',
+        sourceId: attempt.id,
+        repeatKey: quiz.id,
+        subjectId: quiz.subjectId,
+        now,
+        bonus: attempt.percentage >= 80,
+      });
+    }
+    return attempt;
   });
 
   return res.status(201).json({
@@ -1082,68 +1100,83 @@ learningRouter.post('/flashcards/:id/review', async (req, res) => {
     return res.status(404).json({ success: false, message: 'Flashcard not found.' });
   }
 
-  const now = new Date();
-  const existingProgress = await prisma.flashcardProgress.findUnique({
-    where: {
-      flashcardId_userId: {
+  const userId = req.user!.id;
+  const progress = await prisma.$transaction(async (tx) => {
+    await lockProgress(tx, userId);
+    const now = new Date();
+    const existingProgress = await tx.flashcardProgress.findUnique({
+      where: {
+        flashcardId_userId: {
+          flashcardId: req.params.id,
+          userId: req.user!.id,
+        },
+      },
+    });
+
+    let reviewCount = existingProgress?.reviewCount ?? 0;
+    let correctCount = existingProgress?.correctCount ?? 0;
+    let incorrectCount = existingProgress?.incorrectCount ?? 0;
+    let status = existingProgress?.status ?? 'new';
+    let nextReviewAt = existingProgress?.nextReviewAt ?? new Date();
+
+    if (parseResult.data.result === 'again') {
+      incorrectCount += 1;
+      reviewCount += 1;
+      status = 'learning';
+      nextReviewAt = new Date(now.getTime() + 15 * 60 * 1000);
+    }
+
+    if (parseResult.data.result === 'hard') {
+      incorrectCount += 1;
+      reviewCount += 1;
+      status = 'learning';
+      nextReviewAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    }
+
+    if (parseResult.data.result === 'good') {
+      correctCount += 1;
+      reviewCount += 1;
+      status = correctCount >= 2 ? 'mastered' : 'learning';
+      nextReviewAt = new Date(now.getTime() + (correctCount >= 2 ? 3 : 1) * 24 * 60 * 60 * 1000);
+    }
+
+    const progress = await tx.flashcardProgress.upsert({
+      where: {
+        flashcardId_userId: {
+          flashcardId: req.params.id,
+          userId: req.user!.id,
+        },
+      },
+      update: {
+        status,
+        reviewCount,
+        correctCount,
+        incorrectCount,
+        nextReviewAt,
+        lastReviewedAt: now,
+      },
+      create: {
         flashcardId: req.params.id,
         userId: req.user!.id,
+        status,
+        reviewCount,
+        correctCount,
+        incorrectCount,
+        nextReviewAt,
+        lastReviewedAt: now,
       },
-    },
-  });
-
-  let reviewCount = existingProgress?.reviewCount ?? 0;
-  let correctCount = existingProgress?.correctCount ?? 0;
-  let incorrectCount = existingProgress?.incorrectCount ?? 0;
-  let status = existingProgress?.status ?? 'new';
-  let nextReviewAt = existingProgress?.nextReviewAt ?? new Date();
-
-  if (parseResult.data.result === 'again') {
-    incorrectCount += 1;
-    reviewCount += 1;
-    status = 'learning';
-    nextReviewAt = new Date(now.getTime() + 15 * 60 * 1000);
-  }
-
-  if (parseResult.data.result === 'hard') {
-    incorrectCount += 1;
-    reviewCount += 1;
-    status = 'learning';
-    nextReviewAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  }
-
-  if (parseResult.data.result === 'good') {
-    correctCount += 1;
-    reviewCount += 1;
-    status = correctCount >= 2 ? 'mastered' : 'learning';
-    nextReviewAt = new Date(now.getTime() + (correctCount >= 2 ? 3 : 1) * 24 * 60 * 60 * 1000);
-  }
-
-  const progress = await prisma.flashcardProgress.upsert({
-    where: {
-      flashcardId_userId: {
-        flashcardId: req.params.id,
-        userId: req.user!.id,
-      },
-    },
-    update: {
-      status,
-      reviewCount,
-      correctCount,
-      incorrectCount,
-      nextReviewAt,
-      lastReviewedAt: now,
-    },
-    create: {
-      flashcardId: req.params.id,
-      userId: req.user!.id,
-      status,
-      reviewCount,
-      correctCount,
-      incorrectCount,
-      nextReviewAt,
-      lastReviewedAt: now,
-    },
+    });
+    if (!existingProgress?.nextReviewAt || existingProgress.nextReviewAt <= now) {
+      await recordProgress(tx, {
+        userId,
+        kind: 'review',
+        sourceId: progress.id,
+        repeatKey: card.id,
+        subjectId: card.deck.subjectId,
+        now,
+      });
+    }
+    return progress;
   });
 
   return res.status(200).json({

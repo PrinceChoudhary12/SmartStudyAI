@@ -72,7 +72,7 @@ export function AppShell({
         </div>
 
         <nav aria-label="Main navigation">
-          {(['Learn', 'Organize', 'Practice', 'Account'] as const).map((group) => {
+          {(['Learn', 'Organize', 'Practice', 'Progress', 'Account'] as const).map((group) => {
             const items = navItems.filter((item) => item.group === group);
             if (items.length === 0) return null;
             return (

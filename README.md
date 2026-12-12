@@ -4,7 +4,7 @@ SmartStudy AI is a full-stack learning platform for student organization, study 
 
 ## Current status
 
-This version of the source contains the v6.0.0 Brain Gym milestone. GitHub releases and annotated tags record the published versions. [Release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases)
+This version of the source includes the V7 gamification and analytics milestone. GitHub releases and annotated tags record the published versions. [Release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases)
 
 ### Verified completion
 
@@ -13,6 +13,10 @@ This version of the source contains the v6.0.0 Brain Gym milestone. GitHub relea
 - v3.0.0 auth and database foundation: Prisma + Postgres, secure auth, JWT cookies, middleware
 - v4.0.0 study management: subjects, chapters, notes, study sessions, mood tracking
 - v5.0.0 quiz and flashcard engine: quiz CRUD, scoring, flashcard review, spaced-repeat progress tracking, and ownership protections
+
+### v7 gamification and analytics
+
+V7 adds server-awarded XP, learning levels, private badges, UTC study streaks, daily and weekly goals, and dedicated analytics. Apply `20261212090000_add_v7_progress` through the existing Prisma deployment workflow. The [progress guide](docs/progress.md) describes reward qualifications, historical data, and the API.
 
 ### v6.0.0 Brain Gym
 
@@ -159,4 +163,4 @@ For integration and browser verification, use an isolated database whose name en
 - keep the current feature branch for the active milestone
 - do not merge into `main` until the branch has passed validation
 - do not create tags or releases until checks and integration are verified
-- Start v7 gamification and analytics after v6 is published.
+- Complete V7 release verification before starting V8 AI assistance.

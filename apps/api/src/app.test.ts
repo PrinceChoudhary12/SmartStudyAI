@@ -8,6 +8,7 @@ import {
 } from '@smartstudy-ai/shared';
 import { app } from './app.js';
 import { prisma } from './lib/prisma.js';
+import { lockProgress, recordProgress } from './lib/progress.js';
 
 // Every integration scenario uses destructive fixture cleanup.
 const databaseUrl = process.env.DATABASE_URL;
@@ -977,5 +978,228 @@ describe('Education profile and planner API', () => {
       (await request(app).get('/api/planner/tasks?filter=open').set('Cookie', ownerCookie)).body
         .data,
     ).toEqual([]);
+  });
+});
+
+describe('V7 progress', () => {
+  async function account(name: string) {
+    const response = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'Progress Student',
+        email: `progress-${name}@example.com`,
+        password: 'password123',
+      });
+    expect(response.status).toBe(201);
+    return {
+      id: response.body.data.id as string,
+      cookie: response.headers['set-cookie'][0].split(';')[0] as string,
+    };
+  }
+
+  it('creates a goal, caps and deduplicates awards under concurrent completion, and preserves history', async () => {
+    const { cookie, id } = await account('task');
+    const goal = { period: 'daily', metric: 'tasks', target: 1, active: true };
+    expect(
+      (
+        await request(app)
+          .put('/api/progress/goals')
+          .set('Cookie', cookie)
+          .send({ ...goal, xp: 800 })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await request(app).put('/api/progress/goals').set('Cookie', cookie).send(goal)).status,
+    ).toBe(200);
+    const create = () =>
+      request(app).post('/api/planner/tasks').set('Cookie', cookie).send({ title: 'Review notes' });
+    const task = (await create()).body.data;
+    const complete = (taskId: string, completed = true) =>
+      request(app).patch(`/api/planner/tasks/${taskId}`).set('Cookie', cookie).send({ completed });
+    const concurrent = await Promise.all([complete(task.id), complete(task.id)]);
+    expect(concurrent.map((row) => row.status)).toEqual([200, 200]);
+    await complete(task.id, false);
+    await complete(task.id);
+    for (let index = 0; index < 5; index++)
+      expect((await complete((await create()).body.data.id)).status).toBe(200);
+    expect(
+      (
+        await request(app)
+          .put('/api/progress/goals')
+          .set('Cookie', cookie)
+          .send({ ...goal, target: 2 })
+      ).status,
+    ).toBe(200);
+    const summary = await request(app).get('/api/progress/summary').set('Cookie', cookie);
+    expect(summary.status).toBe(200);
+    expect(summary.body.data).toMatchObject({
+      level: { totalXp: 75 },
+      goals: [{ target: 2, completion: { achieved: 1, target: 1 } }],
+    });
+    expect(await prisma.progressEvent.count({ where: { userId: id } })).toBe(6);
+    const history = await request(app).get('/api/progress/goals/history').set('Cookie', cookie);
+    expect(history.body.data.entries).toHaveLength(1);
+  });
+
+  it('rejects premature focus rewards, then awards a server-timed session once', async () => {
+    const { cookie, id } = await account('focus');
+    const log = (completed: boolean) =>
+      request(app)
+        .post('/api/study-sessions')
+        .set('Cookie', cookie)
+        .send({ sessionType: 'focus', durationSeconds: 300, completed });
+    await log(true);
+    const tracked = (await log(false)).body.data;
+    const finish = (sessionId: string, completed = true) =>
+      request(app)
+        .patch(`/api/study-sessions/${sessionId}`)
+        .set('Cookie', cookie)
+        .send({ completed });
+    expect((await finish(tracked.id)).status).toBe(200);
+    expect(await prisma.progressEvent.count({ where: { userId: id } })).toBe(0);
+    const valid = (await log(false)).body.data;
+    await prisma.studySession.update({
+      where: { id: valid.id },
+      data: { rewardStartedAt: new Date(Date.now() - 301_000) },
+    });
+    expect((await finish(valid.id)).status).toBe(200);
+    expect((await finish(valid.id)).status).toBe(200);
+    const summary = await request(app).get('/api/progress/summary').set('Cookie', cookie);
+    expect(summary.body.data).toMatchObject({
+      level: { totalXp: 20 },
+      streak: { current: 1, longest: 1 },
+    });
+    expect(summary.body.data.achievements).toContainEqual(
+      expect.objectContaining({ code: 'first-study', unlockedAt: expect.any(String) }),
+    );
+  });
+
+  it('keeps analytics and pagination private and preserves historical data without awarding XP', async () => {
+    const owner = await account('analytics');
+    const visitor = await account('visitor');
+    const subject = await prisma.subject.create({ data: { userId: owner.id, name: 'Calculus' } });
+    await prisma.studySession.create({
+      data: {
+        userId: owner.id,
+        subjectId: subject.id,
+        durationSeconds: 900,
+        sessionType: 'focus',
+        completed: true,
+        createdAt: new Date('2025-12-01T00:00:00Z'),
+      },
+    });
+    const task = await prisma.plannerTask.create({
+      data: { userId: owner.id, title: 'Check notes' },
+    });
+    await request(app)
+      .patch(`/api/planner/tasks/${task.id}`)
+      .set('Cookie', owner.cookie)
+      .send({ completed: true });
+    expect((await request(app).get('/api/progress/summary')).status).toBe(401);
+    expect(
+      (await request(app).get('/api/progress/analytics?range=invalid').set('Cookie', owner.cookie))
+        .status,
+    ).toBe(400);
+    expect(
+      (
+        await request(app)
+          .get(`/api/progress/analytics?subjectId=${subject.id}`)
+          .set('Cookie', visitor.cookie)
+      ).status,
+    ).toBe(404);
+    const all = await request(app)
+      .get(`/api/progress/analytics?range=all&subjectId=${subject.id}`)
+      .set('Cookie', owner.cookie);
+    expect(all.status).toBe(200);
+    expect(all.body.data.aggregates).toContainEqual(
+      expect.objectContaining({ metric: 'total', label: 'study', total: 900 }),
+    );
+    const today = await request(app)
+      .get('/api/progress/analytics?range=today')
+      .set('Cookie', owner.cookie);
+    expect(today.body.data.aggregates).not.toContainEqual(
+      expect.objectContaining({ label: 'study' }),
+    );
+    const page = await request(app).get('/api/progress/history').set('Cookie', owner.cookie);
+    const cursor = page.body.data.entries[0].id;
+    expect(
+      (
+        await request(app)
+          .get(`/api/progress/history?cursor=${cursor}`)
+          .set('Cookie', visitor.cookie)
+      ).status,
+    ).toBe(404);
+    const empty = await request(app)
+      .get('/api/progress/analytics?range=all')
+      .set('Cookie', visitor.cookie);
+    expect(empty.status).toBe(200);
+    expect(empty.body.data.aggregates).toEqual([
+      { metric: 'days', label: 'activity', key: null, count: 0, total: 0, average: null },
+    ]);
+  });
+
+  it('rolls back a reward and achievement when its source transaction fails', async () => {
+    const { id } = await account('rollback');
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await lockProgress(tx, id);
+        await recordProgress(tx, {
+          userId: id,
+          kind: 'game',
+          sourceId: 'rolled-back',
+          now: new Date(),
+        });
+        throw new Error('abort fixture transaction');
+      }),
+    ).rejects.toThrow('abort fixture transaction');
+    expect(await prisma.progressEvent.count({ where: { userId: id } })).toBe(0);
+    expect(await prisma.achievementUnlock.count({ where: { userId: id } })).toBe(0);
+  });
+
+  it('aggregates a large history without returning individual events', async () => {
+    const { id, cookie } = await account('large');
+    const date = new Date('2025-11-12T09:00:00Z');
+    await prisma.studySession.createMany({
+      data: Array.from({ length: 1100 }, () => ({
+        userId: id,
+        durationSeconds: 600,
+        sessionType: 'focus',
+        completed: true,
+        createdAt: date,
+      })),
+    });
+    const response = await request(app)
+      .get('/api/progress/analytics?range=all')
+      .set('Cookie', cookie);
+    expect(response.status).toBe(200);
+    expect(response.body.data.aggregates).toContainEqual(
+      expect.objectContaining({ metric: 'total', label: 'study', count: 1100, total: 660000 }),
+    );
+    expect(
+      response.body.data.aggregates.filter((entry: { metric: string }) => entry.metric === 'trend'),
+    ).toHaveLength(1);
+  });
+
+  it('tracks a longest run across calendar boundaries without counting duplicate days', async () => {
+    const { id, cookie } = await account('streak');
+    await prisma.progressEvent.createMany({
+      data: ['2025-12-30', '2025-12-31', '2026-01-01', '2026-01-01', '2026-01-04'].map(
+        (value, index) => ({
+          userId: id,
+          kind: 'quiz',
+          key: String(index),
+          sourceId: String(index),
+          xp: 15,
+          day: new Date(value),
+          createdAt: new Date(value),
+        }),
+      ),
+    });
+    const summary = await request(app).get('/api/progress/summary').set('Cookie', cookie);
+    expect(summary.body.data.streak).toEqual({
+      current: 0,
+      longest: 3,
+      lastActivityDay: '2026-01-04',
+    });
   });
 });
