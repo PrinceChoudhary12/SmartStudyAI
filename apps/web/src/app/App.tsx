@@ -22,6 +22,7 @@ import { MoodPage } from '../pages/MoodPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { StudyPage } from '../pages/StudyPage';
 import { OnboardingPage } from '../pages/OnboardingPage';
+import { AchievementsPage, GoalsPage, ProgressPage } from '../pages/ProgressPages';
 import { ProfilePage } from '../pages/ProfilePage';
 import { AIStudyAssistantPage } from '../pages/AIStudyAssistantPage';
 
@@ -32,7 +33,7 @@ export type NavItem = {
   label: string;
   description: string;
   path: string;
-  group: 'Learn' | 'Organize' | 'Practice' | 'Account';
+  group: 'Learn' | 'Organize' | 'Practice' | 'Progress' | 'Account';
 };
 
 export type AuthUser = {
@@ -107,6 +108,27 @@ const navItems: NavItem[] = [
     description: 'Warm-up exercises and focus drills',
     path: '/brain-gym',
     group: 'Practice',
+  },
+  {
+    id: 'progress',
+    label: 'Progress',
+    description: 'Study and practice analytics',
+    path: '/progress',
+    group: 'Progress',
+  },
+  {
+    id: 'achievements',
+    label: 'Achievements',
+    description: 'Milestones and badges',
+    path: '/achievements',
+    group: 'Progress',
+  },
+  {
+    id: 'goals',
+    label: 'Study goals',
+    description: 'Daily and weekly targets',
+    path: '/goals',
+    group: 'Progress',
   },
   {
     id: 'profile',
@@ -214,6 +236,9 @@ function ProtectedLayout({
         <Route path="/quizzes" element={<QuizzesPage />} />
         <Route path="/flashcards" element={<FlashcardsPage />} />
         <Route path="/brain-gym" element={<BrainGymPage onNavigate={() => navigate('/')} />} />
+        <Route path="/progress" element={<ProgressPage />} />
+        <Route path="/achievements" element={<AchievementsPage />} />
+        <Route path="/goals" element={<GoalsPage />} />
         <Route path="/assistant" element={<AIStudyAssistantPage />} />
         <Route
           path="/settings"

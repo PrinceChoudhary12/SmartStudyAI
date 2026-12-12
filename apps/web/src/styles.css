@@ -2398,3 +2398,138 @@ select:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+.nav-glyph-progress::before {
+  content: '▥';
+}
+.nav-glyph-achievements::before {
+  content: '✦';
+}
+.nav-glyph-goals::before {
+  content: '◎';
+}
+
+.progress-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.progress-panel h3,
+.progress-panel h4,
+.progress-panel p {
+  margin: 0;
+}
+.progress-toolbar,
+.progress-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+.progress-summary > * {
+  min-width: 0;
+}
+.progress-meter,
+.progress-goal {
+  display: grid;
+  gap: 8px;
+}
+.progress-meter {
+  flex: 1 1 240px;
+}
+.progress-page progress,
+.progress-summary progress,
+.progress-chart meter {
+  display: block;
+  width: 100%;
+  accent-color: var(--primary);
+}
+.progress-page select,
+.progress-page input {
+  display: block;
+  max-width: 100%;
+  color: var(--text);
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+}
+.progress-badges {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 16px;
+}
+.progress-badge summary {
+  cursor: pointer;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.progress-badge summary span {
+  color: var(--primary);
+}
+.progress-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+.progress-form h3,
+.progress-form p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.progress-goal {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.progress-list,
+.progress-chart {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.progress-list li {
+  overflow-wrap: anywhere;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.progress-chart li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.progress-calendar {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(30px, 1fr));
+  gap: 5px;
+  padding: 0;
+  margin: 0;
+}
+.progress-calendar li {
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-alt);
+  padding: 4px;
+}
+.progress-calendar .studied {
+  color: var(--on-primary);
+  background: var(--primary);
+  font-weight: 700;
+}
+
+.progress-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -1,3 +1,4 @@
+import { ProgressSnapshot } from './ProgressPages';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { AuthUser } from '../app/App';
@@ -216,6 +217,7 @@ export function ProfilePage({
           </div>
         )}
       </section>
+      <ProgressSnapshot profile />
     </div>
   );
 }

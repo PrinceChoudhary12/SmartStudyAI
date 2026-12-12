@@ -1,3 +1,4 @@
+import { ProgressSnapshot } from './ProgressPages';
 import { useEffect, useMemo, useState } from 'react';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
@@ -219,6 +220,8 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
           </small>
         </article>
       </section>
+
+      <ProgressSnapshot />
 
       <section className="dashboard-quick-actions" aria-label="Quick actions">
         <button type="button" onClick={() => onNavigate('planner')}>

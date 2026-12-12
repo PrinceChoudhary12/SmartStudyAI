@@ -107,6 +107,9 @@ test('signed-in routes fit four widths in both themes', async ({ page }) => {
     '/profile',
     '/settings',
     '/setup',
+    '/progress',
+    '/achievements',
+    '/goals',
   ];
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.getByRole('button', { name: 'Switch to dark theme' }).click();
@@ -222,4 +225,59 @@ test('Memory Match, Number Sequence, and Reaction Test save completed games', as
   for (const game of ['Memory Match', 'Number Sequence', 'Reaction Test']) {
     await expect(gameCard(page, game).getByText(/Best · Easy/)).toBeVisible();
   }
+});
+
+test('goals, earned XP, and private analytics persist across sessions', async ({ page }) => {
+  const email = await onboard(page);
+  await page.goto('/goals');
+  await page.getByRole('button', { name: 'Save goal' }).click();
+  await expect(page.getByText('Goal saved.')).toBeVisible();
+  await page.getByLabel('Period').selectOption('weekly');
+  await page.getByRole('button', { name: 'Save goal' }).click();
+  await expect(page.getByRole('heading', { name: 'Weekly goals' })).toBeVisible();
+
+  await page.goto('/planner');
+  await page.getByPlaceholder('e.g. Review organic chemistry').fill('Review V7 notes');
+  await page.getByRole('button', { name: 'Add task' }).click();
+  await page.getByRole('button', { name: 'Complete Review V7 notes' }).click();
+  await expect(page.getByRole('button', { name: 'Complete Review V7 notes' })).toHaveCount(0);
+
+  await page.goto('/progress');
+  await expect(page.getByText('110 total XP · 190 XP to the next level')).toBeVisible();
+  await page.getByLabel('Date range').selectOption('today');
+  await expect(
+    page.getByRole('region', { name: 'Selected period totals' }).getByText('110', { exact: true }),
+  ).toBeVisible();
+  const subjectFilter = page.getByRole('combobox', { name: 'Subject', exact: true });
+  await subjectFilter.focus();
+  await subjectFilter.selectOption({ label: 'Applied Mathematics' });
+  await expect(subjectFilter).toBeFocused();
+  await expect(
+    page.getByRole('region', { name: 'Selected period totals' }).getByText('110', { exact: true }),
+  ).toHaveCount(0);
+  await subjectFilter.selectOption('');
+  await expect(
+    page.getByRole('region', { name: 'Selected period totals' }).getByText('110', { exact: true }),
+  ).toBeVisible();
+  await page.goto('/goals');
+  await expect(page.getByText('Completed · 1 of 1')).toHaveCount(2);
+  await page.goto('/achievements');
+  await expect(page.getByText('1 of 13 unlocked')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('1 of 13 unlocked')).toBeVisible();
+  await page.locator('summary[aria-label^="Account for"]').click();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL('/login');
+  await page.getByPlaceholder('student@example.com').fill(email);
+  await page.getByPlaceholder('At least 8 characters').fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByText('110 total XP · 190 XP to the next level')).toBeVisible();
+  await page.context().clearCookies();
+  const visitorEmail = await onboard(page);
+  expect(visitorEmail).not.toBe(email);
+  await page.goto('/progress');
+  await expect(
+    page.getByText('0 total XP · 100 XP to the next level', { exact: true }),
+  ).toBeVisible();
 });

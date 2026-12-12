@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 
@@ -47,6 +47,7 @@ export function StudyPage() {
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [savingSession, setSavingSession] = useState(false);
+  const trackedSession = useRef<Promise<string | null> | null>(null);
   const [sessionError, setSessionError] = useState('');
 
   useEffect(() => {
@@ -95,8 +96,12 @@ export function StudyPage() {
         completed: true,
       };
 
-      const response = await fetch(`${API_BASE_URL}/study-sessions`, {
-        method: 'POST',
+      const tracked = trackedSession.current;
+      trackedSession.current = null;
+      const sessionId = await tracked;
+      const path = sessionId ? `/study-sessions/${sessionId}` : '/study-sessions';
+      const response = await fetch(`${API_BASE_URL}${path}`, {
+        method: sessionId ? 'PATCH' : 'POST',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
@@ -126,22 +131,17 @@ export function StudyPage() {
 
   useEffect(() => {
     if (!isRunning) return;
-
-    const interval = window.setInterval(() => {
-      setRemainingSeconds((current) => {
-        if (current <= 1) {
-          window.clearInterval(interval);
-          setIsRunning(false);
-          void saveCompletedSession();
-          return 0;
-        }
-
-        return current - 1;
-      });
-    }, 1000);
-
-    return () => window.clearInterval(interval);
-  }, [isRunning, saveCompletedSession]);
+    if (remainingSeconds === 0) {
+      setIsRunning(false);
+      void saveCompletedSession();
+      return;
+    }
+    const timer = window.setTimeout(
+      () => setRemainingSeconds((current) => Math.max(0, current - 1)),
+      1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [isRunning, remainingSeconds, saveCompletedSession]);
 
   const modeLabel = useMemo(() => {
     switch (mode) {
@@ -157,16 +157,40 @@ export function StudyPage() {
   }, [mode]);
 
   const handleModeChange = (nextMode: SessionType) => {
+    trackedSession.current = null;
     setMode(nextMode);
     setRemainingSeconds(defaultDurations[nextMode]);
     setIsRunning(false);
   };
 
   const toggleRunning = () => {
-    setIsRunning((current) => !current);
+    if (isRunning) {
+      setIsRunning(false);
+      return;
+    }
+    if (remainingSeconds === 0) setRemainingSeconds(defaultDurations[mode]);
+    if (mode === 'focus' && !trackedSession.current) {
+      trackedSession.current = fetch(`${API_BASE_URL}/study-sessions`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionType: mode,
+          durationSeconds: defaultDurations[mode],
+          subjectId: selectedSubjectId || undefined,
+          completed: false,
+        }),
+      })
+        .then(async (response) =>
+          response.ok ? ((await response.json()) as { data: StudySession }).data.id : null,
+        )
+        .catch(() => null);
+    }
+    setIsRunning(true);
   };
 
   const resetTimer = () => {
+    trackedSession.current = null;
     setIsRunning(false);
     setRemainingSeconds(defaultDurations[mode]);
   };
