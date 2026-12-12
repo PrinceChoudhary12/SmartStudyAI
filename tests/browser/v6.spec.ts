@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import process from 'node:process';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -363,4 +365,288 @@ test('the labeled AI fixture supports private chat and explicit artifact confirm
   await page.getByRole('button', { name: 'Delete chat', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm deletion' }).click();
   await expect(page.getByRole('button', { name: 'My fraction notes' })).toHaveCount(0);
+});
+
+const communityApi = 'http://127.0.0.1:55468/api';
+
+async function enableCommunity(page: Page, name: string, moderator = false) {
+  const identity = await page.request.get(`${communityApi}/auth/me`);
+  const userId = (await identity.json()).data.id as string;
+  const env = { ...process.env, VERIFIED_ADULT: 'yes' };
+  if (!env.DATABASE_URL || !new URL(env.DATABASE_URL).pathname.endsWith('_test'))
+    throw new Error('Use an isolated browser test database.');
+  execFileSync(
+    process.execPath,
+    ['scripts/community-access.mjs', moderator ? 'grant-moderator' : 'grant-adult', userId],
+    { env, stdio: 'pipe' },
+  );
+  await page.goto('/community');
+  await page
+    .getByLabel('Username', { exact: true })
+    .fill(`${name.toLowerCase().split(' ')[0]}_${randomUUID().slice(0, 8)}`);
+  await page.getByLabel('Community display name').fill(name);
+  for (const label of [
+    'Appear in student search',
+    'Allow friend requests',
+    'Allow messages from friends',
+    'Allow group and shared study invitations',
+    'Allow challenge invitations',
+    'Participate in opt-in XP rankings',
+  ]) {
+    await page.getByLabel(label).check();
+  }
+  await page.getByRole('button', { name: 'Save community preferences' }).click();
+  await expect(page.getByRole('navigation', { name: 'Community pages' })).toBeVisible();
+  return userId;
+}
+
+test('eligible students collaborate privately and a moderator can review a report', async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(150000);
+  const b = await browser.newContext().then((context) => context.newPage());
+  const c = await browser.newContext().then((context) => context.newPage());
+  const m = await browser.newContext().then((context) => context.newPage());
+  try {
+    const prefix = randomUUID().slice(0, 6);
+    const host = `Atlas ${prefix}`;
+    const guest = `Sage ${prefix}`;
+    await onboard(page);
+    await onboard(b);
+    await onboard(c);
+    await onboard(m);
+    await c.goto('/community');
+    await expect(c.getByRole('heading', { name: 'Community access is restricted' })).toBeVisible();
+    await enableCommunity(page, host);
+    const guestId = await enableCommunity(b, guest);
+    await enableCommunity(c, `Unrelated ${prefix}`);
+    await enableCommunity(m, `Moderator ${prefix}`, true);
+
+    await page.goto('/community/friends');
+    await page.getByRole('textbox', { name: /Search by name/ }).fill(guest);
+    await page.getByRole('button', { name: 'Search students' }).click();
+    await page.getByRole('button', { name: 'Send friend request' }).click();
+    await b.goto('/community/notifications');
+    await expect(b.getByRole('link', { name: 'New friend request' })).toBeVisible();
+    await b.getByRole('button', { name: 'Mark as read', exact: true }).click();
+    await expect(b.getByText(/^Read ·/)).toBeVisible();
+    await b.goto('/community/friends');
+    await b.getByRole('combobox', { name: /^Show/ }).selectOption('PENDING');
+    await b.getByRole('button', { name: 'Accept friend request' }).click();
+
+    await page.goto('/community/friends');
+    await page.getByRole('link', { name: 'Open messages' }).click();
+    await page.getByRole('button', { name: 'Start private conversation' }).click();
+    await page
+      .getByLabel('Message', { exact: true })
+      .fill('<script>vector</script> '.concat('unbroken'.repeat(100)));
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await expect(page.getByText(/^<script>vector/)).toBeVisible();
+    const thread = new URL(page.url()).searchParams.get('thread');
+    expect(thread).toBeTruthy();
+    await b.goto('/community/messages');
+    await b.getByRole('link', { name: new RegExp(host) }).click();
+    await expect(b.getByText(/^<script>vector/)).toBeVisible();
+    await b.getByLabel('Message', { exact: true }).fill('Let’s practice vectors.');
+    await b.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.reload();
+    await expect(page.getByText('Let’s practice vectors.')).toBeVisible();
+    const denied = await c.request.get(`${communityApi}/community/messages/${thread}`);
+    expect(denied.status()).toBe(404);
+
+    await page.goto('/community/groups');
+    await page.getByRole('button', { name: 'New study group' }).click();
+    await page.getByLabel('Group name').fill('Vector study circle');
+    await page.getByLabel('Academic category').fill('Mathematics');
+    await page.getByRole('button', { name: 'Create study group' }).click();
+    await page.getByLabel('Group workspace view').selectOption('members');
+    await page.getByLabel('Invite a friend').selectOption(guestId);
+    await page.getByRole('button', { name: 'Send group invitation' }).click();
+    await expect(page.getByText('Invited', { exact: true })).toBeVisible();
+    const group = new URL(page.url()).searchParams.get('group');
+    expect(group).toBeTruthy();
+    expect((await c.request.get(`${communityApi}/community/groups/${group}`)).status()).toBe(404);
+    await b.goto('/community/groups');
+    await b.getByRole('button', { name: 'Accept group invitation' }).click();
+    await expect(b.getByLabel('Group workspace view')).toBeVisible();
+    await page.getByLabel('Group workspace view').selectOption('discussion');
+    await page.getByLabel('Write a discussion post').fill('A vector has a magnitude.');
+    await page.getByRole('button', { name: 'Post discussion' }).click();
+    await b.reload();
+    await expect(b.getByText('A vector has a magnitude.')).toBeVisible();
+    await b.getByRole('button', { name: 'Read or write replies' }).click();
+    await b.getByLabel('Write a reply').fill('And a direction.');
+    await b.getByRole('button', { name: 'Post reply' }).click();
+    await expect(b.getByText('And a direction.')).toBeVisible();
+    await page.getByLabel('Group workspace view').selectOption('resources');
+    await page.getByLabel('Resource title').fill('Vector reference');
+    await page.getByLabel('Study summary').fill('Use arrows to show direction.');
+    await page.getByLabel('Share a copy of this material with group members').check();
+    await page.getByRole('button', { name: 'Share study resource' }).click();
+    await expect(page.getByRole('heading', { name: 'Vector reference' })).toBeVisible();
+    await b.getByLabel('Group workspace view').selectOption('resources');
+    await expect(b.getByText('Use arrows to show direction.')).toBeVisible();
+
+    const quiz = await page.request.post(`${communityApi}/quizzes`, {
+      data: {
+        title: 'Vector Quiz',
+        questions: [
+          {
+            questionText: 'What shows direction?',
+            questionType: 'single_choice',
+            options: ['Arrow', 'Circle'],
+            correctAnswer: 'Arrow',
+            points: 2,
+          },
+        ],
+      },
+    });
+    expect(quiz.status()).toBe(201);
+    await page.goto('/community/challenges');
+    await page.getByRole('combobox', { name: /^Friend/ }).selectOption(guestId);
+    await page.getByLabel('Your quiz').selectOption({ label: 'Vector Quiz' });
+    await page.getByRole('button', { name: 'Send challenge invitation' }).click();
+    await expect(page.getByText('Status · invited.', { exact: false })).toBeVisible();
+    await b.goto('/community/challenges');
+    await b.getByRole('link', { name: 'Open Vector Quiz' }).click();
+    await b.getByRole('button', { name: 'Accept challenge' }).click();
+    await b.getByRole('radio', { name: 'Arrow' }).check();
+    await b.getByRole('button', { name: 'Submit challenge answers' }).click();
+    await expect(b.getByText('Your score · 2/2')).toBeVisible();
+    await page.reload();
+    await page.getByRole('radio', { name: 'Circle' }).check();
+    await page.getByRole('button', { name: 'Submit challenge answers' }).click();
+    await expect(page.getByText('Your score · 0/2')).toBeVisible();
+    await expect(page.getByText('Other participant’s score · 2/2')).toBeVisible();
+
+    await page.getByRole('combobox', { name: /^Friend/ }).selectOption(guestId);
+    await page.getByLabel('Challenge type').selectOption('NUMBER_SEQUENCE');
+    await page.getByRole('button', { name: 'Send challenge invitation' }).click();
+    await expect(page.getByText('Status · invited.', { exact: false })).toBeVisible();
+    await b.goto('/community/challenges');
+    await b.getByRole('link', { name: /Open Number Sequence/ }).click();
+    await b.getByRole('button', { name: 'Accept challenge' }).click();
+    for (const participant of [b, page]) {
+      if (participant === page) await page.reload();
+      const puzzles = participant
+        .locator('fieldset')
+        .filter({ has: participant.getByRole('radio') });
+      await expect(puzzles).toHaveCount(5);
+      for (let index = 0; index < 5; index++) {
+        const puzzle = puzzles.nth(index);
+        const values = (await puzzle.locator('legend').innerText())
+          .split(',')
+          .slice(0, -1)
+          .map(Number);
+        await puzzle
+          .getByRole('radio', { name: String(values.at(-1)! + values[1] - values[0]), exact: true })
+          .check();
+      }
+      await participant.getByRole('button', { name: 'Submit challenge answers' }).click();
+      await expect(participant.getByText('Your score · 5/5')).toBeVisible();
+    }
+    await expect(page.getByText('Both participants earned the same score.')).toBeVisible();
+
+    const task = await b.request.post(`${communityApi}/planner/tasks`, {
+      data: { title: 'Complete vector notes' },
+    });
+    expect(task.status()).toBe(201);
+    const taskId = (await task.json()).data.id;
+    expect(
+      (
+        await b.request.patch(`${communityApi}/planner/tasks/${taskId}`, {
+          data: { completed: true },
+        })
+      ).status(),
+    ).toBe(200);
+    await page.goto('/community/leaderboard');
+    await expect(page.getByRole('cell', { name: new RegExp(guest) })).toBeVisible();
+
+    await page.goto(`/community/leaderboard?group=${group}`);
+    await expect(page.getByRole('cell', { name: new RegExp(guest) })).toBeVisible();
+
+    await page.goto(`/community/activities?group=${group}`);
+    await page.getByRole('combobox', { name: 'Group participant' }).selectOption(guestId);
+    await page.getByLabel('Session topic').fill('Study vector directions');
+    const start = new Date(Date.now() + 2 * 3600000);
+    const localTime = new Date(start.getTime() - start.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+    await page.getByLabel('Starts at (local time)').fill(localTime);
+    await page.getByRole('button', { name: 'Invite to study session' }).click();
+    await expect(page.getByRole('heading', { name: 'Study vector directions' })).toBeVisible();
+    await b.goto(`/community/activities?group=${group}`);
+    await b.getByRole('button', { name: 'Accept study session' }).click();
+    await expect(b.getByText('Accepted', { exact: true })).toBeVisible();
+
+    await b.goto('/community/friends');
+    await b.getByRole('button', { name: 'Block student', exact: true }).click();
+    await expect(b.getByText('No friends yet.')).toBeVisible();
+    await page.goto(`/community/messages?thread=${thread}`);
+    await expect(
+      page.getByText('New messages are unavailable in this conversation.'),
+    ).toBeVisible();
+    await b.goto(`/community/messages?thread=${thread}`);
+    await b.getByText('Report message', { exact: true }).click();
+    await b.getByLabel('Report category').selectOption('harassment');
+    await b.getByRole('button', { name: 'Send report' }).click();
+    await expect(b.getByText('Report received privately.')).toBeVisible();
+    expect((await c.request.get(`${communityApi}/community/moderation`)).status()).toBe(403);
+    await m.goto('/community/moderation');
+    await expect(m.getByRole('heading', { name: 'harassment · message' })).toBeVisible();
+    await m.getByLabel('Moderation decision').selectOption('hide');
+    await m.getByLabel('Review reason').fill('Hide reported browser-test content.');
+    m.once('dialog', (dialog) => void dialog.accept());
+    await m.getByRole('button', { name: 'Record decision' }).click();
+    await expect(m.getByText('No reports with this status.')).toBeVisible();
+    await b.goto('/community/reports');
+    await expect(b.getByText(/^actioned ·/)).toBeVisible();
+
+    const routes = [
+      '/community',
+      '/community/friends',
+      `/community/messages?thread=${thread}`,
+      '/community/groups',
+      '/community/challenges',
+      '/community/activities',
+      '/community/leaderboard',
+      '/community/notifications',
+      '/community/privacy',
+      '/community/reports',
+    ];
+    for (const theme of ['light', 'dark']) {
+      if (theme === 'dark') await b.getByRole('button', { name: 'Switch to dark theme' }).click();
+      for (const width of [375, 768, 1024, 1440]) {
+        await b.setViewportSize({ width, height: 900 });
+        for (const route of routes) {
+          await b.goto(route);
+          await expect(b.getByRole('navigation', { name: 'Community pages' })).toBeVisible();
+          await expect
+            .poll(() => b.evaluate(() => document.documentElement.scrollWidth <= innerWidth), {
+              message: `${theme} ${width}px ${route} overflows`,
+            })
+            .toBe(true);
+        }
+      }
+      for (const route of routes) {
+        await b.goto(route);
+        await expect(b.getByRole('navigation', { name: 'Community pages' })).toBeVisible();
+        const audit = await new AxeBuilder({ page: b })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+          .analyze();
+        expect
+          .soft(
+            audit.violations.map(({ id, nodes }) => ({
+              id,
+              targets: nodes.map((node) => node.target),
+            })),
+            `${theme} ${route}`,
+          )
+          .toEqual([]);
+      }
+    }
+  } finally {
+    await Promise.all([b.context().close(), c.context().close(), m.context().close()]);
+  }
 });

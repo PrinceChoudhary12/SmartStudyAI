@@ -1,4 +1,5 @@
 import { assistantRouter } from './routes/assistant.js';
+import { communityRouter } from './routes/community/index.js';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -40,6 +41,7 @@ app.use(cookieParser());
 app.use('/api', authRouter);
 app.use('/api', healthRouter);
 app.use('/api', assistantRouter);
+app.use('/api', communityRouter);
 app.use('/api', progressRouter);
 app.use('/api', studyRouter);
 app.use('/api', learningRouter);

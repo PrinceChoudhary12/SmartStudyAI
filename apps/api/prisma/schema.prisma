@@ -8,6 +8,16 @@ datasource db {
 }
 
 model User {
+  communityProfile           CommunityProfile?
+  communityEligibility       CommunityEligibility?
+  communityModerationActions CommunityModerationAction[]
+  communityReports           CommunityReport[]
+  communityMessages          CommunityMessage[]
+  communityConversationsLow  CommunityConversation[]     @relation("ConversationLow")
+  communityConversationsHigh CommunityConversation[]     @relation("ConversationHigh")
+  communityNotifications     CommunityNotification[]
+  communityWrites            CommunityWrite[]
+
   aiConversations    AiConversation[]
   aiRequests         AiRequest[]
   aiDrafts           AiDraft[]
@@ -493,4 +503,320 @@ model AiDraft {
   createdAt   DateTime    @default(now())
 
   @@index([userId, createdAt])
+}
+
+enum CommunityRelationshipState {
+  PENDING
+  FRIENDS
+}
+
+enum CommunityGroupRole {
+  OWNER
+  MODERATOR
+  MEMBER
+}
+
+enum CommunityMembershipState {
+  INVITED
+  REQUESTED
+  ACTIVE
+}
+
+enum CommunityGroupPolicy {
+  INVITE_ONLY
+  APPROVAL
+}
+
+enum CommunityChallengeState {
+  INVITED
+  ACTIVE
+  COMPLETE
+  DECLINED
+  CANCELED
+}
+
+enum CommunityChallengeKind {
+  QUIZ
+  NUMBER_SEQUENCE
+}
+
+enum CommunityReportStatus {
+  OPEN
+  DISMISSED
+  ACTIONED
+}
+
+model CommunityEligibility {
+  userId      String    @id
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grantedAt   DateTime  @default(now())
+  suspendedAt DateTime?
+  moderator   Boolean   @default(false)
+}
+
+model CommunityProfile {
+  userId               String                @id
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  username             String                @unique @db.VarChar(24)
+  displayName          String                @db.VarChar(60)
+  bio                  String                @default("") @db.VarChar(280)
+  interests            String                @default("") @db.VarChar(120)
+  discoverable         Boolean               @default(false)
+  friendRequests       Boolean               @default(false)
+  directMessages       Boolean               @default(false)
+  groupInvitations     Boolean               @default(false)
+  challengeInvitations Boolean               @default(false)
+  leaderboard          Boolean               @default(false)
+  shareCourse          Boolean               @default(false)
+  shareInstitution     Boolean               @default(false)
+  notifications        Boolean               @default(true)
+  connectionsLow       CommunityConnection[] @relation("CommunityLow")
+  connectionsHigh      CommunityConnection[] @relation("CommunityHigh")
+  blocksMade           CommunityBlock[]      @relation("CommunityBlocker")
+  blocksReceived       CommunityBlock[]      @relation("CommunityBlocked")
+  memberships          CommunityMembership[]
+  groups               CommunityGroup[]
+  topicPosts           CommunityPost[]
+  resources            CommunityResource[]
+  challengesSent       CommunityChallenge[]  @relation("CommunityChallenger")
+  challengesReceived   CommunityChallenge[]  @relation("CommunityChallenged")
+  activitiesSent       CommunityActivity[]   @relation("CommunityActivityHost")
+  activitiesReceived   CommunityActivity[]   @relation("CommunityActivityGuest")
+}
+
+model CommunityConnection {
+  id          String                     @id @default(cuid())
+  lowId       String
+  highId      String
+  requestedBy String
+  low         CommunityProfile           @relation("CommunityLow", fields: [lowId], references: [userId], onDelete: Cascade)
+  high        CommunityProfile           @relation("CommunityHigh", fields: [highId], references: [userId], onDelete: Cascade)
+  state       CommunityRelationshipState @default(PENDING)
+  updatedAt   DateTime                   @updatedAt
+
+  @@unique([lowId, highId])
+  @@index([highId, updatedAt, id])
+  @@index([lowId, updatedAt, id])
+}
+
+model CommunityBlock {
+  blockerId String
+  blockedId String
+  blocker   CommunityProfile @relation("CommunityBlocker", fields: [blockerId], references: [userId], onDelete: Cascade)
+  blocked   CommunityProfile @relation("CommunityBlocked", fields: [blockedId], references: [userId], onDelete: Cascade)
+  createdAt DateTime         @default(now())
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId, blockerId])
+}
+
+model CommunityConversation {
+  id         String             @id @default(cuid())
+  lowId      String
+  highId     String
+  low        User               @relation("ConversationLow", fields: [lowId], references: [id], onDelete: Cascade)
+  high       User               @relation("ConversationHigh", fields: [highId], references: [id], onDelete: Cascade)
+  lowReadAt  DateTime?
+  highReadAt DateTime?
+  updatedAt  DateTime           @updatedAt
+  messages   CommunityMessage[]
+
+  @@unique([lowId, highId])
+  @@index([lowId, updatedAt, id])
+  @@index([highId, updatedAt, id])
+}
+
+model CommunityMessage {
+  id             String                @id @default(cuid())
+  conversationId String
+  conversation   CommunityConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User                  @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  requestKey     String                @db.VarChar(36)
+  text           String                @db.VarChar(2000)
+  hiddenAt       DateTime?
+  createdAt      DateTime              @default(now())
+
+  @@unique([conversationId, senderId, requestKey])
+  @@index([conversationId, createdAt, id])
+}
+
+model CommunityGroup {
+  id          String                @id @default(cuid())
+  ownerId     String
+  owner       CommunityProfile      @relation(fields: [ownerId], references: [userId], onDelete: Cascade)
+  name        String                @db.VarChar(80)
+  description String                @db.VarChar(500)
+  category    String                @db.VarChar(80)
+  topic       String?               @db.VarChar(100)
+  policy      CommunityGroupPolicy  @default(INVITE_ONLY)
+  maxMembers  Int                   @default(12)
+  archivedAt  DateTime?
+  createdAt   DateTime              @default(now())
+  memberships CommunityMembership[]
+  posts       CommunityPost[]
+  resources   CommunityResource[]
+  challenges  CommunityChallenge[]
+  activities  CommunityActivity[]
+
+  @@index([policy, archivedAt, createdAt, id])
+}
+
+model CommunityMembership {
+  groupId   String
+  userId    String
+  group     CommunityGroup           @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  profile   CommunityProfile         @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  state     CommunityMembershipState
+  role      CommunityGroupRole       @default(MEMBER)
+  createdAt DateTime                 @default(now())
+
+  @@id([groupId, userId])
+  @@index([userId, state, groupId])
+  @@index([groupId, state])
+}
+
+model CommunityPost {
+  id        String           @id @default(cuid())
+  groupId   String
+  group     CommunityGroup   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    CommunityProfile @relation(fields: [authorId], references: [userId], onDelete: Cascade)
+  parentId  String?
+  parent    CommunityPost?   @relation("CommunityReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   CommunityPost[]  @relation("CommunityReplies")
+  text      String           @db.VarChar(2000)
+  hiddenAt  DateTime?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([groupId, parentId, createdAt, id])
+}
+
+model CommunityResource {
+  id        String           @id @default(cuid())
+  groupId   String
+  group     CommunityGroup   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    CommunityProfile @relation(fields: [authorId], references: [userId], onDelete: Cascade)
+  title     String           @db.VarChar(100)
+  text      String           @db.VarChar(3500)
+  url       String?          @db.VarChar(500)
+  hiddenAt  DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([groupId, createdAt, id])
+}
+
+model CommunityChallenge {
+  id         String                      @id @default(cuid())
+  hostId     String
+  guestId    String
+  host       CommunityProfile            @relation("CommunityChallenger", fields: [hostId], references: [userId], onDelete: Cascade)
+  guest      CommunityProfile            @relation("CommunityChallenged", fields: [guestId], references: [userId], onDelete: Cascade)
+  groupId    String?
+  group      CommunityGroup?             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  kind       CommunityChallengeKind
+  title      String                      @db.VarChar(150)
+  snapshot   Json
+  state      CommunityChallengeState     @default(INVITED)
+  requestKey String                      @db.VarChar(36)
+  createdAt  DateTime                    @default(now())
+  expiresAt  DateTime
+  attempts   CommunityChallengeAttempt[]
+
+  @@unique([hostId, requestKey])
+  @@index([hostId, createdAt, id])
+  @@index([guestId, createdAt, id])
+  @@index([groupId, state, expiresAt])
+}
+
+model CommunityChallengeAttempt {
+  challengeId String
+  userId      String
+  challenge   CommunityChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  score       Int
+  total       Int
+  createdAt   DateTime           @default(now())
+
+  @@id([challengeId, userId])
+}
+
+model CommunityActivity {
+  id          String           @id @default(cuid())
+  hostId      String
+  guestId     String
+  host        CommunityProfile @relation("CommunityActivityHost", fields: [hostId], references: [userId], onDelete: Cascade)
+  guest       CommunityProfile @relation("CommunityActivityGuest", fields: [guestId], references: [userId], onDelete: Cascade)
+  groupId     String?
+  group       CommunityGroup?  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  topic       String           @db.VarChar(100)
+  startsAt    DateTime
+  minutes     Int
+  accepted    Boolean?
+  hostDoneAt  DateTime?
+  guestDoneAt DateTime?
+  canceledAt  DateTime?
+  createdAt   DateTime         @default(now())
+
+  @@index([hostId, startsAt, id])
+  @@index([guestId, startsAt, id])
+  @@index([groupId, startsAt, id])
+}
+
+model CommunityNotification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  actorId   String?
+  kind      String    @db.VarChar(40)
+  targetId  String
+  key       String    @db.VarChar(160)
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, key])
+  @@index([userId, createdAt, id])
+  @@index([userId, readAt])
+  @@index([actorId, userId])
+}
+
+model CommunityReport {
+  id         String                     @id @default(cuid())
+  reporterId String
+  reporter   User                       @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType String                     @db.VarChar(24)
+  targetId   String
+  subjectId  String
+  category   String                     @db.VarChar(32)
+  details    String                     @db.VarChar(500)
+  status     CommunityReportStatus      @default(OPEN)
+  evidence   String                     @db.VarChar(3500)
+  createdAt  DateTime                   @default(now())
+  action     CommunityModerationAction?
+
+  @@unique([reporterId, targetType, targetId])
+  @@index([status, createdAt, id])
+}
+
+model CommunityModerationAction {
+  id          String          @id @default(cuid())
+  moderatorId String
+  moderator   User            @relation(fields: [moderatorId], references: [id], onDelete: Cascade)
+  reportId    String          @unique
+  report      CommunityReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  action      String          @db.VarChar(32)
+  reason      String          @db.VarChar(500)
+  createdAt   DateTime        @default(now())
+}
+
+model CommunityWrite {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scope     String   @db.VarChar(32)
+  createdAt DateTime @default(now())
+
+  @@index([userId, scope, createdAt])
+  @@index([createdAt])
 }

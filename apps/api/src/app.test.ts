@@ -9,6 +9,8 @@ import {
   createSeededRandom,
 } from '@smartstudy-ai/shared';
 import { app } from './app.js';
+import { createAuthToken } from './lib/auth.js';
+import { env } from './config/env.js';
 import { prisma } from './lib/prisma.js';
 import { lockProgress, recordProgress } from './lib/progress.js';
 
@@ -55,6 +57,7 @@ describe('API health check', () => {
 
 describe('Auth API', () => {
   beforeEach(async () => {
+    await prisma.communityModerationAction.deleteMany();
     await prisma.moodEntry.deleteMany();
     await prisma.studySession.deleteMany();
     await prisma.note.deleteMany();
@@ -1420,5 +1423,427 @@ describe('V8 assistant', () => {
     } finally {
       assistantProviders.aiConfig.AI_DAILY_LIMIT = daily;
     }
+  });
+});
+
+describe('V9 community', () => {
+  async function student(name: string, grant = true, moderator = false) {
+    const email = `community-${randomUUID()}@example.test`;
+    const { id } = await prisma.user.create({
+      data: { name: `Student ${name}`, email, passwordHash: 'fixture-unused' },
+      select: { id: true },
+    });
+    const cookie = `${env.AUTH_COOKIE_NAME}=${createAuthToken({ userId: id, email })}`;
+    const api = (method: 'get' | 'put' | 'post' | 'patch' | 'delete', path: string) =>
+      request(app)[method](`/api/community${path}`).set('Cookie', cookie);
+    if (grant) {
+      await prisma.communityEligibility.create({ data: { userId: id, moderator } });
+      const settings = await api('put', '/profile').send({
+        username: `${name}_${randomUUID().slice(0, 8)}`,
+        displayName: `Student ${name}`,
+        discoverable: true,
+        friendRequests: true,
+        directMessages: true,
+        groupInvitations: true,
+        challengeInvitations: true,
+        leaderboard: true,
+      });
+      expect(settings.status).toBe(200);
+    }
+    return { id, api, cookie };
+  }
+
+  async function friends(
+    a: Awaited<ReturnType<typeof student>>,
+    b: Awaited<ReturnType<typeof student>>,
+  ) {
+    expect((await a.api('post', `/connections/${b.id}`).send({ action: 'request' })).status).toBe(
+      200,
+    );
+    expect((await b.api('post', `/connections/${a.id}`).send({ action: 'accept' })).status).toBe(
+      200,
+    );
+  }
+
+  it('restricts unknown eligibility and converts simultaneous requests into one directed request', async () => {
+    const a = await student('alice');
+    const b = await student('bruno');
+    const outside = await student('outside', false);
+    expect((await outside.api('get', '/profile')).body.data.enabled).toBe(false);
+    expect((await outside.api('get', '/discover?q=student')).status).toBe(403);
+    expect(
+      (
+        await outside
+          .api('put', '/profile')
+          .send({ username: 'outside', displayName: 'Outside', moderator: true })
+      ).status,
+    ).toBe(400);
+    const discover = await a.api('get', '/discover?q=bruno');
+    expect(discover.body.data).toEqual([expect.objectContaining({ userId: b.id })]);
+    expect(discover.body.data[0]).not.toHaveProperty('email');
+    expect((await a.api('post', `/connections/${a.id}`).send({ action: 'request' })).status).toBe(
+      400,
+    );
+    const requests = await Promise.all([
+      a.api('post', `/connections/${b.id}`).send({ action: 'request' }),
+      b.api('post', `/connections/${a.id}`).send({ action: 'request' }),
+    ]);
+    expect(requests.every((response) => response.status === 200)).toBe(true);
+    expect(requests.map((response) => response.body.data.outgoing).sort()).toEqual([false, true]);
+    const requester = requests[0].body.data.outgoing ? a : b;
+    const recipient = requester === a ? b : a;
+    expect(
+      (await requester.api('post', `/connections/${recipient.id}`).send({ action: 'accept' }))
+        .status,
+    ).toBe(404);
+    expect(
+      (await requester.api('post', `/connections/${recipient.id}`).send({ action: 'cancel' }))
+        .status,
+    ).toBe(200);
+    await a.api('post', `/connections/${b.id}`).send({ action: 'request' });
+    expect((await b.api('post', `/connections/${a.id}`).send({ action: 'decline' })).status).toBe(
+      200,
+    );
+    await friends(a, b);
+    expect((await a.api('post', `/connections/${b.id}`).send({ action: 'remove' })).status).toBe(
+      200,
+    );
+    expect((await b.api('get', '/connections')).body.data.items).toEqual([]);
+  });
+
+  it('isolates threads, validates and deduplicates messages, pages history and enforces block and report moderation', async () => {
+    const a = await student('sender');
+    const b = await student('reader');
+    const c = await student('stranger');
+    const moderator = await student('moderator', true, true);
+    await friends(a, b);
+    const opened = await a.api('put', `/messages/with/${b.id}`);
+    expect(opened.status).toBe(200);
+    const thread = opened.body.data.id;
+    expect((await c.api('get', `/messages/${thread}`)).status).toBe(404);
+    expect(
+      (
+        await a
+          .api('post', `/messages/${thread}`)
+          .send({ text: 'x'.repeat(2001), requestKey: randomUUID() })
+      ).status,
+    ).toBe(400);
+    const first = { text: '<script>alert(1)</script>', requestKey: randomUUID() };
+    const repeated = await Promise.all([
+      a.api('post', `/messages/${thread}`).send(first),
+      a.api('post', `/messages/${thread}`).send(first),
+    ]);
+    expect(repeated[0].body.data.id).toBe(repeated[1].body.data.id);
+    for (let i = 0; i < 20; i++) {
+      expect(
+        (
+          await a
+            .api('post', `/messages/${thread}`)
+            .send({ text: `Study message ${i}`, requestKey: randomUUID() })
+        ).status,
+      ).toBe(200);
+    }
+    const pageOne = (await b.api('get', `/messages/${thread}`)).body.data;
+    expect(pageOne.items).toHaveLength(20);
+    const pageTwo = (await b.api('get', `/messages/${thread}?before=${pageOne.next}`)).body.data;
+    expect(pageTwo.items).toMatchObject([{ text: first.text, mine: false }]);
+    expect((await b.api('get', '/messages')).body.data.items[0].unread).toBe(21);
+    expect(
+      (await b.api('put', `/messages/${thread}/read`).send({ messageId: pageOne.items[0].id }))
+        .status,
+    ).toBe(200);
+    expect((await b.api('get', '/messages')).body.data.items[0].unread).toBe(0);
+    await prisma.communityWrite.createMany({
+      data: Array.from({ length: 39 }, () => ({ userId: a.id, scope: 'message' })),
+    });
+    expect(
+      (
+        await a
+          .api('post', `/messages/${thread}`)
+          .send({ text: 'Rate limited', requestKey: randomUUID() })
+      ).status,
+    ).toBe(429);
+    const blocked = await b.api('put', `/blocks/${a.id}`);
+    expect(blocked.status).toBe(200);
+    expect((await a.api('get', '/discover?q=reader')).body.data).toEqual([]);
+    expect(
+      (
+        await a
+          .api('post', `/messages/${thread}`)
+          .send({ text: 'Blocked', requestKey: randomUUID() })
+      ).status,
+    ).toBe(404);
+    const report = {
+      targetType: 'message',
+      targetId: repeated[0].body.data.id,
+      category: 'harassment',
+    };
+    expect((await c.api('post', '/reports').send(report)).status).toBe(404);
+    const filed = await b.api('post', '/reports').send(report);
+    expect(filed.status).toBe(200);
+    expect((await b.api('post', '/reports').send(report)).body.data.id).toBe(filed.body.data.id);
+    expect((await a.api('get', '/reports')).body.data.items).toEqual([]);
+    expect((await a.api('get', '/moderation')).status).toBe(403);
+    const queue = await moderator.api('get', '/moderation');
+    expect(queue.body.data.items[0]).not.toHaveProperty('reporterId');
+    expect(
+      (
+        await moderator
+          .api('put', `/moderation/${filed.body.data.id}`)
+          .send({ action: 'hide', reason: 'Test review of reported message' })
+      ).status,
+    ).toBe(200);
+    expect(
+      await prisma.communityModerationAction.count({ where: { reportId: filed.body.data.id } }),
+    ).toBe(1);
+    expect((await b.api('get', '/notifications')).body.data.items).toEqual([
+      expect.objectContaining({ kind: 'report_reviewed' }),
+    ]);
+    expect((await b.api('put', '/notifications/read-all')).status).toBe(200);
+    expect((await b.api('get', '/notifications')).body.data.unread).toBe(0);
+    expect((await b.api('delete', `/blocks/${a.id}`)).status).toBe(200);
+    expect((await b.api('get', '/connections')).body.data.items).toEqual([]);
+  });
+
+  it('enforces group roles and private content, shares a note copy, and handles applications and ownership', async () => {
+    const a = await student('owner');
+    const b = await student('member');
+    const c = await student('applicant');
+    await friends(a, b);
+    const created = await a.api('post', '/groups').send({
+      name: 'Vector Group',
+      category: 'Math',
+      description: 'Study vectors',
+      policy: 'APPROVAL',
+      maxMembers: 3,
+    });
+    expect(created.status).toBe(200);
+    const group = created.body.data.id;
+    const root = `/groups/${group}`;
+    expect((await c.api('get', root)).status).toBe(404);
+    expect((await c.api('post', `${root}/membership`).send({ action: 'request' })).status).toBe(
+      200,
+    );
+    expect(
+      (await a.api('post', `${root}/membership`).send({ action: 'invite', studentId: b.id }))
+        .status,
+    ).toBe(200);
+    expect((await b.api('post', `${root}/membership`).send({ action: 'accept' })).status).toBe(200);
+    expect(
+      (await b.api('post', `${root}/membership`).send({ action: 'approve', studentId: c.id }))
+        .status,
+    ).toBe(403);
+    expect(
+      (await a.api('post', `${root}/membership`).send({ action: 'approve', studentId: c.id }))
+        .status,
+    ).toBe(200);
+    const posted = await b.api('post', `${root}/posts`).send({ text: 'Vectors have direction.' });
+    expect(posted.status).toBe(200);
+    expect(
+      (
+        await c
+          .api('post', `${root}/posts`)
+          .send({ text: 'Magnitude too.', parentId: posted.body.data.id })
+      ).status,
+    ).toBe(200);
+    expect((await c.api('delete', `${root}/posts/${posted.body.data.id}`)).status).toBe(404);
+    const note = await prisma.note.create({
+      data: { userId: b.id, title: 'Private vector note', content: 'Copy the vector summary.' },
+    });
+    expect(
+      (
+        await c
+          .api('post', `${root}/resources`)
+          .send({ title: 'Other note', noteId: note.id, confirmed: true })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await b
+          .api('post', `${root}/resources`)
+          .send({ title: 'Vector summary', noteId: note.id, confirmed: true })
+      ).status,
+    ).toBe(200);
+    await prisma.note.delete({ where: { id: note.id } });
+    expect((await c.api('get', `${root}/resources`)).body.data.items[0]).toMatchObject({
+      text: 'Copy the vector summary.',
+    });
+    expect((await a.api('post', `${root}/membership`).send({ action: 'leave' })).status).toBe(409);
+    expect(
+      (await a.api('post', `${root}/membership`).send({ action: 'promote', studentId: b.id }))
+        .status,
+    ).toBe(200);
+    expect(
+      (await b.api('post', `${root}/membership`).send({ action: 'transfer', studentId: c.id }))
+        .status,
+    ).toBe(403);
+    expect(
+      (await a.api('post', `${root}/membership`).send({ action: 'transfer', studentId: b.id }))
+        .status,
+    ).toBe(200);
+    expect((await b.api('post', `${root}/archive`).send({ confirmed: true })).status).toBe(200);
+    expect((await c.api('get', root)).status).toBe(404);
+  });
+
+  it('snapshots quiz and Number Sequence challenges, isolates attempts and scores server-side without XP', async () => {
+    const a = await student('challenger');
+    const b = await student('opponent');
+    const c = await student('unrelated');
+    await friends(a, b);
+    const quiz = await prisma.quiz.create({
+      data: {
+        ownerId: a.id,
+        title: 'Immutable arithmetic',
+        questions: {
+          create: {
+            questionText: 'Two plus two',
+            questionType: 'single_choice',
+            options: ['Four', 'Five'],
+            correctAnswer: 'Four',
+            points: 2,
+          },
+        },
+      },
+    });
+    for (const kind of ['QUIZ', 'NUMBER_SEQUENCE'] as const) {
+      const invitation = {
+        kind,
+        guestId: b.id,
+        requestKey: randomUUID(),
+        ...(kind === 'QUIZ' ? { quizId: quiz.id } : { difficulty: 'easy' }),
+      };
+      const created = await a.api('post', '/challenges').send(invitation);
+      expect(created.status).toBe(200);
+      const path = `/challenges/${created.body.data.id}`;
+      expect((await a.api('post', '/challenges').send(invitation)).body.data.id).toBe(
+        created.body.data.id,
+      );
+      expect((await c.api('get', path)).status).toBe(404);
+      expect((await a.api('get', path)).body.data.questions).toEqual([]);
+      expect((await b.api('put', path).send({ action: 'accept' })).status).toBe(200);
+      if (kind === 'QUIZ')
+        await prisma.quizQuestion.updateMany({
+          where: { quizId: quiz.id },
+          data: { correctAnswer: 'Five' },
+        });
+      const host = (await a.api('get', path)).body.data;
+      const guest = (await b.api('get', path)).body.data;
+      expect(host.questions).toEqual(guest.questions);
+      expect(host.questions[0]).not.toHaveProperty('answer');
+      const answers =
+        kind === 'QUIZ'
+          ? ['Four']
+          : host.questions.map((question: { prompt: string }) => {
+              const numbers = question.prompt.split(',').slice(0, -1).map(Number);
+              return String(numbers[numbers.length - 1] + numbers[1] - numbers[0]);
+            });
+      expect((await b.api('post', `${path}/attempt`).send({ answers, score: 999 })).status).toBe(
+        400,
+      );
+      const earned = kind === 'QUIZ' ? 2 : 5;
+      const duplicates = await Promise.all([
+        a.api('post', `${path}/attempt`).send({ answers }),
+        a.api('post', `${path}/attempt`).send({ answers }),
+      ]);
+      expect(duplicates.map((row) => row.body.data.score)).toEqual([earned, earned]);
+      expect((await b.api('get', path)).body.data.attempts).toEqual([]);
+      expect((await b.api('post', `${path}/attempt`).send({ answers })).body.data.score).toBe(
+        earned,
+      );
+      expect((await a.api('get', path)).body.data).toMatchObject({ state: 'COMPLETE', tied: true });
+      expect(
+        await prisma.communityChallengeAttempt.count({
+          where: { challengeId: created.body.data.id },
+        }),
+      ).toBe(2);
+    }
+    const expired = await a.api('post', '/challenges').send({
+      kind: 'NUMBER_SEQUENCE',
+      guestId: b.id,
+      requestKey: randomUUID(),
+      difficulty: 'hard',
+    });
+    await prisma.communityChallenge.update({
+      where: { id: expired.body.data.id },
+      data: { expiresAt: new Date(0) },
+    });
+    expect(
+      (await b.api('put', `/challenges/${expired.body.data.id}`).send({ action: 'accept' })).status,
+    ).toBe(409);
+    const cancel = await a.api('post', '/challenges').send({
+      kind: 'NUMBER_SEQUENCE',
+      guestId: b.id,
+      requestKey: randomUUID(),
+      difficulty: 'hard',
+    });
+    expect(
+      (await a.api('put', `/challenges/${cancel.body.data.id}`).send({ action: 'cancel' })).body
+        .data.state,
+    ).toBe('CANCELED');
+    expect(await prisma.progressEvent.count({ where: { userId: { in: [a.id, b.id] } } })).toBe(0);
+  });
+
+  it('uses UTC XP boundaries and opt-ins, and saves collaborative participation without allocating study XP', async () => {
+    const a = await student('ranker');
+    const b = await student('rankpeer');
+    const c = await student('rankoutsider');
+    await friends(a, b);
+    const now = new Date();
+    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    await prisma.progressEvent.createMany({
+      data: [a.id, b.id, c.id].flatMap((userId) => [
+        { userId, key: 'today', sourceId: 'fixture', kind: 'task' as const, xp: 15, day: today },
+        {
+          userId,
+          key: 'old',
+          sourceId: 'fixture',
+          kind: 'task' as const,
+          xp: 98,
+          day: new Date(0),
+        },
+      ]),
+    });
+    const ranks = await a.api('get', '/leaderboard?period=month');
+    expect(
+      ranks.body.data.items.map((row: { rank: number; xp: number }) => [row.rank, row.xp]),
+    ).toEqual([
+      [1, 15],
+      [1, 15],
+    ]);
+    await prisma.communityProfile.update({
+      where: { userId: b.id },
+      data: { leaderboard: false, notifications: false },
+    });
+    expect((await a.api('get', '/leaderboard')).body.data.items).toHaveLength(1);
+    const input = {
+      topic: 'Practice vectors',
+      guestId: b.id,
+      startsAt: new Date(Date.now() + 3600000).toISOString(),
+      minutes: 25,
+    };
+    const activity = (await a.api('post', '/activities').send(input)).body.data;
+    expect((await a.api('post', '/activities').send(input)).body.data.id).toBe(activity.id);
+    expect(
+      (await b.api('get', '/notifications')).body.data.items.some(
+        (row: { kind: string }) => row.kind === 'study_invite',
+      ),
+    ).toBe(false);
+    expect(
+      (await c.api('put', `/activities/${activity.id}`).send({ action: 'accept' })).status,
+    ).toBe(404);
+    expect(
+      (await b.api('put', `/activities/${activity.id}`).send({ action: 'accept' })).status,
+    ).toBe(200);
+    expect(
+      (await b.api('put', `/activities/${activity.id}`).send({ action: 'complete' })).status,
+    ).toBe(409);
+    await prisma.communityActivity.update({
+      where: { id: activity.id },
+      data: { startsAt: new Date(Date.now() - 3600000) },
+    });
+    expect(
+      (await b.api('put', `/activities/${activity.id}`).send({ action: 'complete' })).status,
+    ).toBe(200);
+    expect(await prisma.progressEvent.count({ where: { userId: b.id } })).toBe(2);
   });
 });

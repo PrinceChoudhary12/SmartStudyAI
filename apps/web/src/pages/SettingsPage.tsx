@@ -72,6 +72,18 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
         </div>
       </section>
 
+      <section className="settings-section" aria-labelledby="community-privacy-title">
+        <div className="settings-row">
+          <div>
+            <h3 id="community-privacy-title">Community privacy</h3>
+            <p>Manage your public profile, communication preferences and opt-ins.</p>
+          </div>
+          <Link to="/community/privacy" className="btn btn-secondary">
+            Open community privacy
+          </Link>
+        </div>
+      </section>
+
       <section className="settings-section" aria-labelledby="security-title">
         <div className="section-heading">
           <div>

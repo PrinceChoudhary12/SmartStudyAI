@@ -15,6 +15,7 @@ type AppShellProps = {
   onMobileOpenChange: (value: boolean) => void;
   userName: string;
   children: ReactNode;
+  headerAction?: ReactNode;
 };
 
 export function AppShell({
@@ -29,6 +30,7 @@ export function AppShell({
   onMobileOpenChange,
   userName,
   children,
+  headerAction,
 }: AppShellProps) {
   const sidebar = useRef<HTMLElement>(null);
   const navigationTrigger = useRef<HTMLButtonElement | null>(null);
@@ -72,36 +74,38 @@ export function AppShell({
         </div>
 
         <nav aria-label="Main navigation">
-          {(['Learn', 'Organize', 'Practice', 'Progress', 'Account'] as const).map((group) => {
-            const items = navItems.filter((item) => item.group === group);
-            if (items.length === 0) return null;
-            return (
-              <section className="nav-group" key={group} aria-label={group}>
-                <h3>{group}</h3>
-                <ul className="nav-list">
-                  {items.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        className={`nav-item ${activePage === item.id ? 'active' : ''}`}
-                        onClick={() => {
-                          onNavigate(item.id);
-                          if (mobileOpen) closeNavigation();
-                        }}
-                        aria-current={activePage === item.id ? 'page' : undefined}
-                      >
-                        <span className={`nav-glyph nav-glyph-${item.id}`} aria-hidden="true" />
-                        <span>
-                          <strong>{item.label}</strong>
-                          <small>{item.description}</small>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
+          {(['Learn', 'Organize', 'Practice', 'Progress', 'Community', 'Account'] as const).map(
+            (group) => {
+              const items = navItems.filter((item) => item.group === group);
+              if (items.length === 0) return null;
+              return (
+                <section className="nav-group" key={group} aria-label={group}>
+                  <h3>{group}</h3>
+                  <ul className="nav-list">
+                    {items.map((item) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          className={`nav-item ${activePage === item.id ? 'active' : ''}`}
+                          onClick={() => {
+                            onNavigate(item.id);
+                            if (mobileOpen) closeNavigation();
+                          }}
+                          aria-current={activePage === item.id ? 'page' : undefined}
+                        >
+                          <span className={`nav-glyph nav-glyph-${item.id}`} aria-hidden="true" />
+                          <span>
+                            <strong>{item.label}</strong>
+                            <small>{item.description}</small>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            },
+          )}
         </nav>
       </aside>
 
@@ -148,6 +152,7 @@ export function AppShell({
           </div>
 
           <div className="topbar-right">
+            {headerAction}
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
             <details
               className="account-menu"

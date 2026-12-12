@@ -146,3 +146,10 @@ V8 started from the clean, published V7 baseline at `d4a622f`. The baseline pass
 - Formatting, lint, type checking, the production build and 73 unit/API tests passed. Five Chromium scenarios covered the new assistant using the explicitly labeled fixture, plus the V7 regression suite. The 15-route, four-viewport, two-theme matrix ran 120 layout checks and 30 axe scans.
 - Full and production dependency audits reported zero known findings for the checked lockfile. No new runtime package was added.
 - UTF-8 text and selected saved notes are available. PDF ingestion, OCR, and cloud-provider adapters remain outside V8. Hosting and V9 community work remain separate milestones. GitHub records final release status.
+
+## V9 Community release candidate
+
+- The annotated V8 tag, local and remote main, and successful release CI agreed on `e27d0206ce28066f49b257c87d75bf9d7ee748ab`.
+- Baseline verification passed all 73 unit and API tests and five Chromium scenarios. V9 adds community authorization and collaboration coverage and a four-account Chromium journey.
+- A fresh PostgreSQL 16 database applied all ten migrations. An independent V8 upgrade preserved all 16 seeded historical rows across accounts, academic profiles, notes, focus sessions, quiz results, flashcards, Brain Gym, XP, achievements, goals and AI chat.
+- Community use requires operator-approved adult enrollment. See the [community guide](community.md) for operational and moderation requirements before public hosting.
