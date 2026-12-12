@@ -8,23 +8,27 @@ datasource db {
 }
 
 model User {
-  id                String              @id @default(cuid())
-  name              String              @db.VarChar(100)
-  email             String              @unique @db.VarChar(255)
-  passwordHash      String              @db.VarChar(255)
-  subjects          Subject[]
-  notes             Note[]
-  studySessions     StudySession[]
-  moodEntries       MoodEntry[]
-  quizzes           Quiz[]
-  quizAttempts      QuizAttempt[]
-  flashcardDecks    FlashcardDeck[]
-  plannerTasks      PlannerTask[]
-  flashcardProgress FlashcardProgress[]
-  brainGymResults   BrainGymResult[]
-  educationProfile  EducationProfile?
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
+  id                 String              @id @default(cuid())
+  name               String              @db.VarChar(100)
+  email              String              @unique @db.VarChar(255)
+  passwordHash       String              @db.VarChar(255)
+  subjects           Subject[]
+  notes              Note[]
+  studySessions      StudySession[]
+  moodEntries        MoodEntry[]
+  quizzes            Quiz[]
+  quizAttempts       QuizAttempt[]
+  flashcardDecks     FlashcardDeck[]
+  plannerTasks       PlannerTask[]
+  flashcardProgress  FlashcardProgress[]
+  brainGymResults    BrainGymResult[]
+  educationProfile   EducationProfile?
+  progressEvents     ProgressEvent[]
+  progressGoals      ProgressGoal[]
+  goalCompletions    GoalCompletion[]
+  achievementUnlocks AchievementUnlock[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 }
 
 enum SessionType {
@@ -149,6 +153,7 @@ model StudySession {
   chapterId       String?
   chapter         Chapter?    @relation(fields: [chapterId], references: [id], onDelete: SetNull)
   startedAt       DateTime    @default(now())
+  rewardStartedAt DateTime?
   endedAt         DateTime?
   durationSeconds Int
   sessionType     SessionType
@@ -281,18 +286,19 @@ model FlashcardProgress {
 }
 
 model BrainGymResult {
-  id          String             @id @default(cuid())
-  userId      String
-  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  gameType    BrainGymGameType
-  difficulty  BrainGymDifficulty
-  score       Int
-  accuracy    Int
-  durationMs  Int
-  moves       Int?
-  attempts    Int?
-  falseStarts Int                @default(0)
-  createdAt   DateTime           @default(now())
+  id                String             @id @default(cuid())
+  userId            String
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gameType          BrainGymGameType
+  difficulty        BrainGymDifficulty
+  score             Int
+  accuracy          Int
+  reactionAverageMs Int?
+  durationMs        Int
+  moves             Int?
+  attempts          Int?
+  falseStarts       Int                @default(0)
+  createdAt         DateTime           @default(now())
 
   @@index([userId, createdAt])
   @@index([userId, gameType, score])
@@ -334,4 +340,84 @@ model PlannerTask {
 
   @@index([userId, dueAt])
   @@index([subjectId])
+}
+
+enum ProgressKind {
+  study
+  task
+  quiz
+  review
+  game
+  goal
+}
+
+enum GoalPeriod {
+  daily
+  weekly
+}
+
+enum GoalMetric {
+  studyMinutes
+  sessions
+  quizzes
+  reviews
+  tasks
+  games
+}
+
+model ProgressEvent {
+  id        String       @id @default(cuid())
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      ProgressKind
+  key       String       @db.VarChar(160)
+  sourceId  String       @db.VarChar(120)
+  subjectId String?
+  units     Int          @default(1)
+  xp        Int
+  policy    Int          @default(1)
+  day       DateTime     @db.Date
+  createdAt DateTime     @default(now())
+
+  @@unique([userId, kind, key])
+  @@index([userId, kind, day])
+  @@index([userId, createdAt, id])
+}
+
+model ProgressGoal {
+  id         String     @id @default(cuid())
+  userId     String
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  period     GoalPeriod
+  metric     GoalMetric
+  target     Int
+  active     Boolean    @default(true)
+  activeFrom DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@unique([userId, period, metric])
+}
+
+model GoalCompletion {
+  id        String     @id @default(cuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  period    GoalPeriod
+  metric    GoalMetric
+  startsOn  DateTime   @db.Date
+  target    Int
+  achieved  Int
+  createdAt DateTime   @default(now())
+
+  @@unique([userId, period, metric, startsOn])
+  @@index([userId, createdAt])
+}
+
+model AchievementUnlock {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  code      String   @db.VarChar(64)
+  createdAt DateTime @default(now())
+
+  @@id([userId, code])
 }

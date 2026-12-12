@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
+import { lockProgress, recordProgress } from '../lib/progress.js';
 import { lockSubjectNames } from '../lib/subjects.js';
 import { requireAuth } from '../middleware/auth.js';
 
@@ -445,6 +446,7 @@ studyRouter.post('/study-sessions', async (req, res) => {
       subjectId: subjectId ?? null,
       chapterId: chapterId ?? null,
       startedAt: startedAt ? new Date(startedAt) : new Date(),
+      rewardStartedAt: rest.sessionType === 'focus' && !rest.completed ? new Date() : null,
       endedAt: endedAt ? new Date(endedAt) : null,
       ...rest,
     },
@@ -491,16 +493,45 @@ studyRouter.patch('/study-sessions/:id', async (req, res) => {
     }
   }
 
-  const updated = await prisma.studySession.update({
-    where: { id: req.params.id },
-    data: {
-      ...rest,
-      subjectId: subjectId ?? undefined,
-      chapterId: chapterId ?? undefined,
-      startedAt: startedAt ? new Date(startedAt) : undefined,
-      endedAt: endedAt ? new Date(endedAt) : undefined,
-    },
+  const userId = req.user!.id;
+  const updated = await prisma.$transaction(async (tx) => {
+    await lockProgress(tx, userId);
+    const current = await tx.studySession.findFirst({ where: { id: req.params.id, userId } });
+    if (!current) return null;
+    const now = new Date();
+    const updated = await tx.studySession.update({
+      where: { id: current.id },
+      data: {
+        ...rest,
+        subjectId: subjectId ?? undefined,
+        chapterId: chapterId ?? undefined,
+        startedAt: startedAt ? new Date(startedAt) : undefined,
+        endedAt: endedAt ? new Date(endedAt) : undefined,
+      },
+    });
+    const start = current.rewardStartedAt;
+    if (
+      rest.completed === true &&
+      !current.completed &&
+      updated.sessionType === 'focus' &&
+      start &&
+      updated.durationSeconds >= 300 &&
+      now.getTime() - start.getTime() >= updated.durationSeconds * 1000
+    ) {
+      await recordProgress(tx, {
+        userId,
+        kind: 'study',
+        sourceId: updated.id,
+        now,
+        subjectId: updated.subjectId,
+        units: Math.min(updated.durationSeconds, 3600),
+        verifiedStart: start,
+      });
+    }
+    return updated;
   });
+  if (!updated)
+    return res.status(404).json({ success: false, message: 'Study session not found.' });
 
   return res.status(200).json({ success: true, data: updated, message: 'Study session updated.' });
 });

@@ -7,6 +7,7 @@ import { brainGymRouter } from './routes/brainGym.js';
 import { healthRouter } from './routes/health.js';
 import { learningRouter } from './routes/learning.js';
 import { plannerRouter } from './routes/planner.js';
+import { progressRouter } from './routes/progress.js';
 import { profileRouter } from './routes/profile.js';
 import { studyRouter } from './routes/study.js';
 
@@ -37,6 +38,7 @@ app.use(cookieParser());
 
 app.use('/api', authRouter);
 app.use('/api', healthRouter);
+app.use('/api', progressRouter);
 app.use('/api', studyRouter);
 app.use('/api', learningRouter);
 app.use('/api', brainGymRouter);
