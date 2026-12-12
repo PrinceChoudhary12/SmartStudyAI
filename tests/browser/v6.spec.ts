@@ -650,3 +650,26 @@ test('eligible students collaborate privately and a moderator can review a repor
     await Promise.all([b.context().close(), c.context().close(), m.context().close()]);
   }
 });
+
+test('public landing and information pages work with keyboard and mobile viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Make time for better study.' })).toBeVisible();
+  await page.getByRole('link', { name: 'Privacy information' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Privacy information' })).toBeVisible();
+  await page.getByRole('link', { name: 'Terms of use' }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Use of SmartStudy AI' })).toBeVisible();
+  await page.getByRole('link', { name: 'SmartStudy AI', exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    .toBe(true);
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  expect(
+    axe.violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) })),
+  ).toEqual([]);
+  await page.getByRole('link', { name: 'Create a study account' }).click();
+  await expect(page).toHaveURL('/register');
+});

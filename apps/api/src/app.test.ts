@@ -9,7 +9,7 @@ import {
   createSeededRandom,
 } from '@smartstudy-ai/shared';
 import { app } from './app.js';
-import { createAuthToken } from './lib/auth.js';
+import { createAuthToken, hashPassword } from './lib/auth.js';
 import { env } from './config/env.js';
 import { prisma } from './lib/prisma.js';
 import { lockProgress, recordProgress } from './lib/progress.js';
@@ -1845,5 +1845,89 @@ describe('V9 community', () => {
       (await b.api('put', `/activities/${activity.id}`).send({ action: 'complete' })).status,
     ).toBe(200);
     expect(await prisma.progressEvent.count({ where: { userId: b.id } })).toBe(2);
+  });
+});
+
+describe('V10 operations', () => {
+  it('adds privacy-safe response metadata and separates database readiness from inference', async () => {
+    const health = await request(app).get('/api/ready');
+    expect(health.status).toBe(200);
+    expect(health.body).toEqual({ status: 'ready' });
+    expect(health.headers['cache-control']).toBe('no-store');
+    expect(health.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(health.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(health.headers['x-content-type-options']).toBe('nosniff');
+    expect((await request(app).get('/api/inference-health')).body).toEqual({ status: 'disabled' });
+  });
+
+  it('authorizes actual administrators and audits reauthenticated restrictions without exposing private fields', async () => {
+    const password = 'operations-fixture-password';
+    const create = async (name: string) => {
+      const email = `${randomUUID()}@ops.example.test`;
+      const { id } = await prisma.user.create({
+        data: { name, email, passwordHash: await hashPassword(password) },
+        select: { id: true },
+      });
+      return {
+        id,
+        email,
+        cookie: `${env.AUTH_COOKIE_NAME}=${createAuthToken({ userId: id, email })}`,
+      };
+    };
+    const admin = await create('Ops administrator');
+    const student = await create('Ops target');
+    await prisma.operatorAccount.create({ data: { userId: admin.id, administrator: true } });
+    const get = (path: string, cookie: string) =>
+      request(app).get(`/api/admin${path}`).set('Cookie', cookie);
+    const put = (target: string, cookie: string, input: object) =>
+      request(app).put(`/api/admin/actions/${target}`).set('Cookie', cookie).send(input);
+    const decision = {
+      action: 'restrict_account',
+      reason: 'Synthetic operations regression',
+      confirmed: true,
+      password,
+    };
+    expect((await get('/overview', student.cookie)).status).toBe(403);
+    expect((await get('/overview', admin.cookie)).status).toBe(200);
+    expect(
+      (await put(student.id, student.cookie, { ...decision, administrator: true })).status,
+    ).toBe(403);
+    const accounts = await get('/accounts?q=Ops%20target', admin.cookie);
+    expect(accounts.body.data.items).toHaveLength(1);
+    expect(accounts.body.data.items[0]).not.toHaveProperty('passwordHash');
+    expect(accounts.body.data.items[0]).not.toHaveProperty('notes');
+    expect((await put(student.id, admin.cookie, { ...decision, confirmed: false })).status).toBe(
+      400,
+    );
+    expect(
+      (await put(student.id, admin.cookie, { ...decision, password: 'incorrect123' })).status,
+    ).toBe(403);
+    expect((await put(admin.id, admin.cookie, decision)).status).toBe(403);
+    expect(
+      (await put(student.id, admin.cookie, { ...decision, action: 'approve_adult' })).status,
+    ).toBe(400);
+    expect(
+      (
+        await put(student.id, admin.cookie, {
+          ...decision,
+          action: 'approve_adult',
+          adultVerified: true,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await put(student.id, admin.cookie, decision)).body.data).toEqual({ changed: true });
+    expect((await put(student.id, admin.cookie, decision)).body.data).toEqual({ changed: false });
+    expect((await request(app).get('/api/auth/me').set('Cookie', student.cookie)).status).toBe(401);
+    expect(
+      (await put(student.id, admin.cookie, { ...decision, action: 'restore_account' })).status,
+    ).toBe(200);
+    expect((await request(app).get('/api/auth/me').set('Cookie', student.cookie)).status).toBe(401);
+    expect(
+      await prisma.operatorAudit.count({ where: { actorId: admin.id, targetId: student.id } }),
+    ).toBe(3);
+    expect(
+      (await prisma.communityEligibility.findUnique({ where: { userId: student.id } }))
+        ?.suspendedAt,
+    ).toBeInstanceOf(Date);
   });
 });

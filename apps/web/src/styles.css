@@ -2865,3 +2865,53 @@ select:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.public-study {
+  width: min(100% - 2rem, 68rem);
+  margin: 0 auto;
+  padding-block: 1.5rem 3rem;
+}
+.public-study-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.public-study-wordmark {
+  color: var(--text);
+  font-weight: 750;
+  text-decoration: none;
+}
+.public-study-hero {
+  border: 1px solid var(--border);
+  border-radius: 1.4rem;
+  background: linear-gradient(150deg, var(--panel-strong), var(--panel));
+  padding: clamp(1.7rem, 7vw, 5.5rem);
+}
+.public-study-hero h1 {
+  font-size: clamp(2.1rem, 6vw, 4.25rem);
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  margin: 0 0 1rem;
+  max-width: 14ch;
+}
+.public-study-hero p {
+  color: var(--text-muted);
+  font-size: 1.1rem;
+  max-width: 42ch;
+}
+.public-study-features,
+.admin-metrics {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+.admin-metrics div {
+  background: var(--panel-alt);
+  padding: 0.8rem;
+  border-radius: 0.6rem;
+}
+.admin-metrics dd {
+  margin: 0.35rem 0 0;
+  font-weight: 650;
+}

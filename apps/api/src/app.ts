@@ -1,8 +1,10 @@
+import { adminRouter } from './routes/admin.js';
 import { assistantRouter } from './routes/assistant.js';
 import { communityRouter } from './routes/community/index.js';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { event, instrument } from './lib/telemetry.js';
 import { env } from './config/env.js';
 import { authRouter } from './routes/auth.js';
 import { brainGymRouter } from './routes/brainGym.js';
@@ -16,6 +18,20 @@ import { studyRouter } from './routes/study.js';
 export const app = express();
 app.disable('x-powered-by');
 app.set('query parser', 'extended');
+if (env.TRUSTED_PROXY !== 'none') {
+  app.set('trust proxy', env.TRUSTED_PROXY === 'loopback' ? 'loopback' : '172.31.187.10/32');
+}
+app.use(instrument);
+app.use((_req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+  });
+  next();
+});
 
 app.use(
   cors({
@@ -40,6 +56,7 @@ app.use(cookieParser());
 
 app.use('/api', authRouter);
 app.use('/api', healthRouter);
+app.use('/api', adminRouter);
 app.use('/api', assistantRouter);
 app.use('/api', communityRouter);
 app.use('/api', progressRouter);
@@ -56,7 +73,7 @@ app.use((error: Error, _req: Request, res: Response, next: NextFunction) => {
     return res.status(status).json({ success: false, message: 'Unable to read the request body.' });
   }
 
-  console.error('[API ERROR]', error.name);
+  event('warn', 'application_error', { requestId: String(res.getHeader('X-Request-Id') ?? '') });
 
   res.status(500).json({
     success: false,

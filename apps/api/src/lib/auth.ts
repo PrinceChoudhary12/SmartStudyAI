@@ -6,6 +6,7 @@ import { env } from '../config/env.js';
 export type AuthPayload = {
   userId: string;
   email: string;
+  version?: number;
 };
 
 export function hashPassword(password: string) {
@@ -17,7 +18,9 @@ export function comparePassword(password: string, passwordHash: string) {
 }
 
 export function createAuthToken(payload: AuthPayload) {
-  return jwt.sign(payload, env.AUTH_SECRET, { expiresIn: '7d' });
+  return jwt.sign(payload, env.AUTH_SECRET, {
+    expiresIn: env.NODE_ENV === 'production' ? '12h' : '7d',
+  });
 }
 
 export function verifyAuthToken(token: string) {
@@ -29,6 +32,7 @@ export function getCookieOptions(): CookieOptions {
     httpOnly: true,
     sameSite: 'lax',
     secure: env.NODE_ENV === 'production',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: '/',
+    maxAge: (env.NODE_ENV === 'production' ? 12 : 7 * 24) * 60 * 60 * 1000,
   };
 }
