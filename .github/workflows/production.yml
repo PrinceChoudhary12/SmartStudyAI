@@ -1,0 +1,58 @@
+name: Production delivery
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 'Exact reviewed main commit to deploy'
+        required: true
+      confirmation:
+        description: 'Type APPROVED after explicit production authorization'
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: smartstudy-production
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'APPROVED'
+    outputs:
+      commit: ${{ steps.validate.outputs.commit }}
+    steps:
+      - name: Verify the requested commit passed integrated main CI
+        id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ inputs.commit }}
+          EXPECTED: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE" =~ ^[a-f0-9]{40}$ && "$CANDIDATE" == "$EXPECTED" ]]
+          for workflow in ci.yml artifacts.yml; do
+            conclusion=$(gh run list --repo "$GITHUB_REPOSITORY" --branch main --commit "$CANDIDATE" --event push --workflow "$workflow" --limit 1 --json conclusion --jq '.[0].conclusion')
+            test "$conclusion" = success
+          done
+          echo "commit=$CANDIDATE" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: validate
+    if: vars.PRODUCTION_DEPLOYMENT_ENABLED == 'true'
+    environment: production
+    runs-on: [self-hosted, smartstudy-production]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          persist-credentials: false
+      - name: Apply the approved digest-pinned deployment
+        env:
+          CONFIRM_PRODUCTION_DEPLOYMENT: explicitly-approved
+          APPROVED_COMMIT: ${{ needs.validate.outputs.commit }}
+          PRODUCTION_ENV_FILE: ${{ vars.PRODUCTION_ENV_FILE }}
+        run: sh scripts/production-apply.sh "$PRODUCTION_ENV_FILE" "$APPROVED_COMMIT"

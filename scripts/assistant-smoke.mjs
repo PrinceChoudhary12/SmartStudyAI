@@ -5,18 +5,24 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 
-if (
-  process.env.AI_PROVIDER !== 'ollama' ||
-  !process.env.DATABASE_URL ||
-  !new URL(process.env.DATABASE_URL).pathname.endsWith('_test')
-) {
-  throw new Error('Use AI_PROVIDER=ollama and a dedicated migrated _test database.');
+async function startLocalSmoke() {
+  if (
+    process.env.AI_PROVIDER !== 'ollama' ||
+    !process.env.DATABASE_URL ||
+    !new URL(process.env.DATABASE_URL).pathname.endsWith('_test')
+  ) {
+    throw new Error('Use AI_PROVIDER=ollama and a dedicated migrated _test database.');
+  }
+  const { app } = await import('../apps/api/dist/app.js');
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server;
 }
 
-const { app } = await import('../apps/api/dist/app.js');
-const server = app.listen(0, '127.0.0.1');
-await once(server, 'listening');
-const base = `http://127.0.0.1:${server.address().port}/api`;
+const server = process.argv.includes('--staging') ? null : await startLocalSmoke();
+const base = server
+  ? `http://127.0.0.1:${server.address().port}/api`
+  : 'https://localhost:58443/api';
 let cookie;
 const post = (path, data) =>
   globalThis.fetch(base + path, {
@@ -89,6 +95,8 @@ try {
   assert.equal(usageData.used, 4);
   console.log(JSON.stringify(usageData));
 } finally {
-  server.close();
-  await once(server, 'close');
+  if (server) {
+    server.close();
+    await once(server, 'close');
+  }
 }

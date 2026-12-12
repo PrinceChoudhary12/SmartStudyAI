@@ -1,3 +1,4 @@
+import { AccountData } from './AccountData';
 import { Button } from '../components/ui/Button';
 import { Link } from 'react-router-dom';
 
@@ -84,6 +85,7 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
         </div>
       </section>
 
+      <AccountData />
       <section className="settings-section" aria-labelledby="security-title">
         <div className="section-heading">
           <div>

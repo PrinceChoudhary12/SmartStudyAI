@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { env } from '../config/env.js';
 import { comparePassword, createAuthToken, getCookieOptions, hashPassword } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
-import { requireAuth } from '../middleware/auth.js';
+import { event } from '../lib/telemetry.js';
+import { clearAuthCookie, requireAuth } from '../middleware/auth.js';
 
 const authRouter = Router();
 const credentialLimiter = rateLimit({
@@ -19,7 +20,11 @@ const credentialLimiter = rateLimit({
 const registerSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email(),
-  password: z.string().min(8).max(128),
+  password: z
+    .string()
+    .min(8)
+    .max(128)
+    .refine((password) => Buffer.byteLength(password) <= 72, 'Use at most 72 UTF-8 bytes.'),
 });
 
 const loginSchema = z.object({
@@ -88,7 +93,11 @@ authRouter.post('/auth/register', credentialLimiter, async (req, res) => {
       },
     });
 
-    const token = createAuthToken({ userId: user.id, email: user.email });
+    const token = createAuthToken({
+      userId: user.id,
+      email: user.email,
+      version: user.sessionVersion,
+    });
     res.cookie(env.AUTH_COOKIE_NAME, token, getCookieOptions());
 
     return res.status(201).json({
@@ -122,6 +131,7 @@ authRouter.post('/auth/login', credentialLimiter, async (req, res) => {
 
   const user = await prisma.user.findUnique({
     where: { email: normalizedEmail },
+    include: { operatorAccount: { select: { restrictedAt: true } } },
   });
 
   if (!user) {
@@ -133,14 +143,19 @@ authRouter.post('/auth/login', credentialLimiter, async (req, res) => {
 
   const matchesPassword = await comparePassword(password, user.passwordHash);
 
-  if (!matchesPassword) {
+  if (!matchesPassword || user.operatorAccount?.restrictedAt) {
+    event('warn', 'login_rejected');
     return res.status(401).json({
       success: false,
       message: 'Invalid email or password.',
     });
   }
 
-  const token = createAuthToken({ userId: user.id, email: user.email });
+  const token = createAuthToken({
+    userId: user.id,
+    email: user.email,
+    version: user.sessionVersion,
+  });
   res.cookie(env.AUTH_COOKIE_NAME, token, getCookieOptions());
 
   return res.status(200).json({
@@ -151,7 +166,7 @@ authRouter.post('/auth/login', credentialLimiter, async (req, res) => {
 });
 
 authRouter.post('/auth/logout', (_req, res) => {
-  res.clearCookie(env.AUTH_COOKIE_NAME, { httpOnly: true, sameSite: 'lax' });
+  clearAuthCookie(res);
   return res.status(200).json({
     success: true,
     message: 'Logout successful.',

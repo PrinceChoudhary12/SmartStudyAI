@@ -14,6 +14,10 @@ This version of the source includes the V8 AI Study Assistant milestone. GitHub 
 - v4.0.0 study management: subjects, chapters, notes, study sessions, mood tracking
 - v5.0.0 quiz and flashcard engine: quiz CRUD, scoring, flashcard review, spaced-repeat progress tracking, and ownership protections
 
+### V10 production candidate
+
+The production candidate adds administrator controls, strict environment checks, non-root container targets, isolated HTTPS staging, structured operational logs, and guarded delivery workflows. See the [production runbook](docs/production.md), [privacy and moderation procedures](docs/privacy-operations.md), and [hosting review](docs/hosting-review.md). Public deployment and the final release remain approval-gated. See the [card-free pilot runbook](docs/card-free-pilot.md) for a limited preview using private study tools.
+
 ### v9 Community and multiplayer
 
 Operator-approved adult accounts can connect with friends, exchange private messages, create study groups, share confirmed resources, and take asynchronous quiz and Number Sequence challenges. Community discovery and competitive participation are opt-in. See the [community guide](docs/community.md) for eligibility, moderation, and local testing.

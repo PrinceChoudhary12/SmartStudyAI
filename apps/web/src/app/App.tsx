@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   BrowserRouter,
   Link,
@@ -26,7 +26,14 @@ import { AchievementsPage, GoalsPage, ProgressPage } from '../pages/ProgressPage
 import { ProfilePage } from '../pages/ProfilePage';
 import { CommunityPage } from '../pages/community/CommunityPage';
 import { NotificationBell } from '../pages/community/Notifications';
-import { AIStudyAssistantPage } from '../pages/AIStudyAssistantPage';
+import { PublicPage } from '../pages/PublicPage';
+
+const AIStudyAssistantPage = lazy(() =>
+  import('../pages/AIStudyAssistantPage').then((module) => ({
+    default: module.AIStudyAssistantPage,
+  })),
+);
+const AdminPage = lazy(() => import('../pages/AdminPage'));
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 
@@ -184,6 +191,30 @@ function ProtectedLayout({
     window.localStorage.getItem('smartstudy-theme') === 'dark' ? 'dark' : 'light',
   );
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [administrator, setAdministrator] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(`${API_BASE_URL}/admin/access`, {
+      credentials: 'include',
+      signal: controller.signal,
+    })
+      .then((response) => response.json())
+      .then((payload) => setAdministrator(Boolean(payload.data?.administrator)))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [user.id]);
+  const availableNav: NavItem[] = administrator
+    ? [
+        ...navItems,
+        {
+          id: 'admin',
+          label: 'Administration',
+          description: 'Operational controls',
+          path: '/admin',
+          group: 'Account',
+        },
+      ]
+    : navItems;
   const [communityRevision, setCommunityRevision] = useState(0);
 
   const currentPage = useMemo(() => {
@@ -208,10 +239,10 @@ function ProtectedLayout({
 
   return (
     <AppShell
-      navItems={navItems}
+      navItems={availableNav}
       activePage={currentPage.id}
       onNavigate={(itemId) => {
-        const selectedItem = navItems.find((item) => item.id === itemId);
+        const selectedItem = availableNav.find((item) => item.id === itemId);
         if (selectedItem) {
           navigate(selectedItem.path);
         }
@@ -268,7 +299,26 @@ function ProtectedLayout({
             />
           }
         />
-        <Route path="/assistant" element={<AIStudyAssistantPage />} />
+        <Route
+          path="/assistant"
+          element={
+            <Suspense fallback={<LoadingState label="Loading Study Assistant…" />}>
+              <AIStudyAssistantPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            administrator ? (
+              <Suspense fallback={<LoadingState label="Loading administration…" />}>
+                <AdminPage />
+              </Suspense>
+            ) : (
+              <p>Administrator access required.</p>
+            )
+          }
+        />
         <Route
           path="/settings"
           element={<SettingsPage theme={theme} onThemeChange={updateTheme} />}
@@ -348,6 +398,10 @@ function AppRoutes() {
 
   return (
     <Routes>
+      <Route path="/welcome" element={<PublicPage />} />
+      <Route path="/privacy" element={<PublicPage />} />
+      <Route path="/terms" element={<PublicPage />} />
+      {!user && <Route path="/" element={<PublicPage />} />}
       <Route
         path="/login"
         element={
