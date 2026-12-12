@@ -680,10 +680,28 @@ test('public landing and information pages work with keyboard and mobile viewpor
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     .toBe(true);
-  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
-  expect(
-    axe.violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) })),
-  ).toEqual([]);
   await page.getByRole('link', { name: 'Create a study account' }).click();
   await expect(page).toHaveURL('/register');
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const route of ['/welcome', '/login', '/register', '/privacy', '/terms']) {
+      await page.goto(route);
+      await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        375,
+      );
+      const axe = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .analyze();
+      expect
+        .soft(
+          axe.violations.map(({ id, nodes }) => ({
+            id,
+            targets: nodes.map((node) => node.target),
+          })),
+          `${colorScheme} ${route}`,
+        )
+        .toEqual([]);
+    }
+  }
 });

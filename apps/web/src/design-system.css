@@ -23,6 +23,8 @@
   --overlay-shadow: 0 10px 24px #25292724;
   --sidebar-width: 13.5rem;
   --accent-warm: #895518;
+  --radius-control: 0.45rem;
+  --motion-quick: 150ms;
   --gutter: clamp(1rem, 3.2vw, 3rem);
 }
 
@@ -120,7 +122,7 @@
   place-items: center;
   width: 2rem;
   height: 2rem;
-  border-radius: 0.45rem;
+  border-radius: var(--radius-control);
   background: var(--primary);
   color: var(--on-primary);
 }
@@ -163,6 +165,9 @@
   color: var(--text-muted);
   font-size: 0.84rem;
   text-align: start;
+  transition:
+    background-color var(--motion-quick) ease,
+    color var(--motion-quick) ease;
 }
 
 .nav-item:hover {
@@ -312,7 +317,7 @@
 .page-heading h2,
 .dashboard-welcome h2,
 .auth-panel h1 {
-  font-size: clamp(1.65rem, 3vw, 2.5rem);
+  font-size: clamp(1.625rem, 2.6vw, 2rem);
   font-weight: 600;
   letter-spacing: -0.04em;
   line-height: 1.15;
@@ -332,7 +337,7 @@
 .workspace :is(.btn, .icon-button),
 .guest-surface .btn {
   min-height: 2.5rem;
-  border-radius: 0.45rem;
+  border-radius: var(--radius-control);
 }
 
 .workspace .btn:disabled,
@@ -409,9 +414,9 @@
   color: var(--text-muted);
 }
 
-.dashboard-page .dashboard-stats {
+.workspace .dashboard-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
   gap: 0.65rem;
 }
 
@@ -630,4 +635,45 @@
 .dashboard-page .dashboard-list time {
   white-space: normal;
   text-align: end;
+}
+
+.workspace .progress-stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+}
+
+.workspace .progress-chart li {
+  grid-template-columns: minmax(4rem, max-content) minmax(2rem, 1fr) minmax(3rem, max-content);
+  padding-block: 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.83rem;
+}
+
+.workspace :is(progress, meter) {
+  display: block;
+  width: 100%;
+  height: 0.55rem;
+  accent-color: var(--primary);
+}
+
+.workspace progress {
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 100vmax;
+  background: var(--panel-strong);
+}
+
+.workspace progress::-webkit-progress-bar {
+  border-radius: inherit;
+  background: var(--panel-strong);
+}
+
+.workspace progress::-webkit-progress-value {
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+.workspace progress::-moz-progress-bar {
+  border-radius: inherit;
+  background: var(--primary);
 }

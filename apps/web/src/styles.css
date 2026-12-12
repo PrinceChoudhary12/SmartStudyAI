@@ -1994,10 +1994,6 @@ select:focus-visible {
   }
 }
 
-.nav-glyph-achievements::before {
-  content: '✦';
-}
-
 .progress-panel {
   display: grid;
   gap: 12px;
