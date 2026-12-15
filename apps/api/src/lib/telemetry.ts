@@ -38,6 +38,7 @@ export function event(
 export const instrument: RequestHandler = (req, res, next) => {
   const requestId = randomUUID();
   const started = performance.now();
+  res.locals.requestStartedAt = started;
   res.set('X-Request-Id', requestId);
   res.once('finish', () => {
     const durationMs = Math.round(performance.now() - started);

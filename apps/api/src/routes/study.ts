@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { lockProgress, recordProgress } from '../lib/progress.js';
+import { lockProgress, progressTransactionOptions, recordProgress } from '../lib/progress.js';
 import { lockSubjectNames } from '../lib/subjects.js';
 import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 
@@ -533,7 +533,7 @@ studyRouter.patch('/study-sessions/:id', async (req, res) => {
       });
     }
     return updated;
-  });
+  }, progressTransactionOptions);
   if (!updated)
     return res.status(404).json({ success: false, message: 'Study session not found.' });
 

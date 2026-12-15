@@ -155,6 +155,19 @@ test('standalone setup gates navigation until the server confirms the profile', 
   await expect(page).toHaveURL('/profile');
 });
 
+test('reconnects an existing session after temporary database unavailability', async ({ page }) => {
+  await onboard(page);
+  const sessionEndpoint = '**/api/auth/me';
+  await page.route(sessionEndpoint, (route) =>
+    route.fulfill({ status: 503, json: { success: false } }),
+  );
+  await page.reload();
+  await expect(page.getByRole('alert')).toHaveText(/Session temporarily unavailable/);
+  await page.unroute(sessionEndpoint);
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Study overview' })).toBeVisible();
+});
+
 test('onboarding and Attention Scan persist across logout and login', async ({ page }) => {
   const email = await onboard(page);
   await page.goto('/brain-gym');

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import {
   BrowserRouter,
   Link,
@@ -324,6 +324,7 @@ function AppRoutes() {
   const navigate = useNavigate();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [authUnavailable, setAuthUnavailable] = useState(false);
 
   const [theme, setTheme] = useState<Theme>(() =>
     window.localStorage.getItem('smartstudy-theme') === 'dark' ? 'dark' : 'light',
@@ -334,7 +335,7 @@ function AppRoutes() {
     setTheme(nextTheme);
   };
 
-  const fetchCurrentUser = async () => {
+  const fetchCurrentUser = useCallback(async () => {
     const response = await fetch(`${API_BASE_URL}/auth/me`, { credentials: 'include' });
     if (response.status === 401) {
       setUser(null);
@@ -345,7 +346,7 @@ function AppRoutes() {
     if (!payload.success || !payload.data) throw new Error('Your session could not be verified.');
     setUser(payload.data);
     return payload.data;
-  };
+  }, []);
 
   const confirmAcademicProfile = async () => {
     const confirmed = await fetchCurrentUser();
@@ -353,11 +354,18 @@ function AppRoutes() {
       throw new Error('Setup could not be confirmed. Try finishing setup again.');
   };
 
+  const checkInitialSession = useCallback(
+    () =>
+      fetchCurrentUser()
+        .then(() => setAuthUnavailable(false))
+        .catch(() => setAuthUnavailable(true))
+        .finally(() => setAuthLoading(false)),
+    [fetchCurrentUser],
+  );
+
   useEffect(() => {
-    void fetchCurrentUser()
-      .catch(() => setUser(null))
-      .finally(() => setAuthLoading(false));
-  }, []);
+    void checkInitialSession();
+  }, [checkInitialSession]);
 
   const handleLogout = async () => {
     try {
@@ -378,6 +386,29 @@ function AppRoutes() {
     return (
       <main className="guest-surface startup-state">
         <LoadingState label="Opening SmartStudy AI…" />
+      </main>
+    );
+  }
+
+  if (authUnavailable) {
+    return (
+      <main className="guest-surface startup-state">
+        <div className="state-panel error">
+          <div role="alert">
+            <h1>Session temporarily unavailable</h1>
+            <p>Try again to reconnect to your workspace.</p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setAuthLoading(true);
+              void checkInitialSession();
+            }}
+          >
+            Try again
+          </button>
+        </div>
       </main>
     );
   }

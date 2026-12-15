@@ -1,4 +1,4 @@
-import type { GoalMetric, Prisma, ProgressGoal } from '@prisma/client';
+import { Prisma, type GoalMetric, type GoalPeriod, type ProgressGoal } from '@prisma/client';
 import {
   badgeDefinitions,
   dayMs,
@@ -7,6 +7,10 @@ import {
   rewards,
   utcDay,
 } from './progressPolicy.js';
+
+// Reward transactions hold one account lock and issue several dependent
+// writes. The scoped budget covers the measured remote-database scenario.
+export const progressTransactionOptions = { timeout: 9_000 };
 
 type Tx = Prisma.TransactionClient;
 type Kind = keyof typeof rewards;
@@ -24,47 +28,58 @@ export async function lockProgress(tx: Tx, userId: string) {
   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
 }
 
-export async function streakSummary(tx: Tx, userId: string, now: Date) {
-  const [row] = await tx.$queryRaw<
-    Array<{ longest: number; latest: Date | null; lastLength: number }>
+export async function readBadges(tx: Tx, userId: string, now: Date) {
+  const rows = await tx.$queryRaw<
+    Array<{
+      counts: Record<string, number>;
+      longest: number;
+      latest: Date | null;
+      lastLength: number;
+      weekly: number;
+      code: string | null;
+      unlockedAt: Date | null;
+    }>
   >`
-    WITH days AS (
-      SELECT DISTINCT "day" FROM "ProgressEvent"
-      WHERE "userId" = ${userId} AND kind IN ('study', 'quiz', 'review')
+    WITH events AS MATERIALIZED (
+      SELECT kind, day FROM "ProgressEvent" WHERE "userId" = ${userId}
+    ), days AS (
+      SELECT DISTINCT day FROM events WHERE kind IN ('study', 'quiz', 'review')
     ), runs AS (
-      SELECT "day", "day" - (row_number() OVER (ORDER BY "day"))::int AS run FROM days
+      SELECT day, day - (row_number() OVER (ORDER BY day))::int AS run FROM days
     ), lengths AS (
-      SELECT MAX("day") AS last, COUNT(*)::int AS length FROM runs GROUP BY run
+      SELECT MAX(day) AS last, COUNT(*)::int AS length FROM runs GROUP BY run
+    ), counts AS (
+      SELECT COALESCE(jsonb_object_agg(kind, tally), '{}'::jsonb) AS counts
+      FROM (SELECT kind, COUNT(*)::int AS tally FROM events GROUP BY kind) AS totals
+    ), streak AS (
+      SELECT COALESCE(MAX(length), 0)::int AS longest, MAX(last) AS latest,
+        COALESCE((SELECT length FROM lengths ORDER BY last DESC LIMIT 1), 0)::int AS "lastLength"
+      FROM lengths
+    ), weekly AS (
+      SELECT COUNT(*)::int AS weekly FROM "GoalCompletion" WHERE "userId" = ${userId} AND "period" = 'weekly'
     )
-    SELECT COALESCE(MAX(length),0)::int AS longest, MAX(last) AS latest,
-      COALESCE((SELECT length FROM lengths ORDER BY last DESC LIMIT 1),0)::int AS "lastLength"
-    FROM lengths
+    SELECT counts.counts, streak.*, weekly.weekly, unlock.code, unlock."createdAt" AS "unlockedAt"
+    FROM counts CROSS JOIN streak CROSS JOIN weekly
+    LEFT JOIN "AchievementUnlock" AS unlock ON unlock."userId" = ${userId}
   `;
+  const [row] = rows;
   const active = row.latest && utcDay(now).getTime() - row.latest.getTime() <= dayMs;
-  return {
+  const streak = {
     current: active ? row.lastLength : 0,
     longest: row.longest,
     lastActivityDay: row.latest && dayKey(row.latest),
   };
-}
-
-export async function readBadges(tx: Tx, userId: string, now: Date) {
-  const [counts, streak, weekly, unlocked] = await Promise.all([
-    tx.progressEvent.groupBy({ by: ['kind'], where: { userId }, _count: { _all: true } }),
-    streakSummary(tx, userId, now),
-    tx.goalCompletion.count({ where: { userId, period: 'weekly' } }),
-    tx.achievementUnlock.findMany({ where: { userId } }),
-  ]);
-  const totals = new Map<string, number>(counts.map(({ kind, _count }) => [kind, _count._all]));
-  totals.set('streak', streak.longest);
-  totals.set('weekly', weekly);
-  const unlocks = new Map(unlocked.map((badge) => [badge.code, badge.createdAt]));
+  const totals = { ...row.counts, streak: streak.longest, weekly: row.weekly } as Record<
+    string,
+    number
+  >;
+  const unlocked = new Map(rows.map(({ code, unlockedAt }) => [code, unlockedAt]));
   return {
     streak,
     achievements: badgeDefinitions.map((badge) => ({
       ...badge,
-      progress: Math.min(totals.get(badge.metric) ?? 0, badge.target),
-      unlockedAt: unlocks.get(badge.code) ?? null,
+      progress: Math.min(totals[badge.metric] ?? 0, badge.target),
+      unlockedAt: unlocked.get(badge.code) ?? null,
     })),
   };
 }
@@ -157,33 +172,62 @@ export async function recordProgress(
   });
   if (!inserted.count) return;
 
-  const goals = await tx.progressGoal.findMany({ where: { userId, active: true } });
-  for (const goal of goals.filter((item) => goalKinds[item.metric] === kind)) {
-    const snapshot = await goalProgress(tx, goal, now);
-    if (snapshot.completion || snapshot.progress < goal.target) continue;
-    const completion = await tx.goalCompletion.create({
-      data: {
-        userId,
-        period: goal.period,
-        metric: goal.metric,
-        startsOn: snapshot.startsOn,
-        target: goal.target,
-        achieved: snapshot.progress,
-        createdAt: now,
-      },
+  const goalMetrics = (Object.keys(goalKinds) as GoalMetric[]).filter(
+    (metric) => goalKinds[metric] === kind,
+  );
+  const dailyStart = dayKey(periodStart('daily', now));
+  const weeklyStart = dayKey(periodStart('weekly', now));
+  const completedGoals = await tx.$queryRaw<
+    Array<{
+      period: GoalPeriod;
+      metric: GoalMetric;
+      startsOn: Date;
+      target: number;
+      achieved: number;
+    }>
+  >`
+    WITH active_goals AS (
+      SELECT "period", "metric", "target", "activeFrom",
+        CASE WHEN "period" = 'daily' THEN ${dailyStart}::date ELSE ${weeklyStart}::date END AS starts_on
+      FROM "ProgressGoal"
+      WHERE "userId" = ${userId}
+        AND "active"
+        AND "metric" IN (${Prisma.join(goalMetrics.map((metric) => Prisma.sql`${metric}::"GoalMetric"`))})
+    )
+    SELECT goal."period", goal."metric", goal."target", goal.starts_on AS "startsOn",
+      CASE WHEN goal."metric" = 'studyMinutes' THEN (SUM(event.units) / 60)::int
+        ELSE COUNT(*)::int END AS achieved
+    FROM active_goals AS goal
+    JOIN "ProgressEvent" AS event ON event."userId" = ${userId}
+      AND event.kind = ${kind}::"ProgressKind"
+      AND event.day >= goal.starts_on
+      AND event.day < goal.starts_on + CASE WHEN goal."period" = 'daily' THEN 1 ELSE 7 END
+      AND event."createdAt" >= goal."activeFrom"
+    WHERE NOT EXISTS (
+      SELECT 1 FROM "GoalCompletion" AS prior
+      WHERE prior."userId" = ${userId} AND prior."period" = goal."period"
+        AND prior."metric" = goal."metric" AND prior."startsOn" = goal.starts_on
+    )
+    GROUP BY goal."period", goal."metric", goal."target", goal.starts_on
+    HAVING CASE WHEN goal."metric" = 'studyMinutes' THEN (SUM(event.units) / 60)::int
+        ELSE COUNT(*)::int END >= goal."target"
+    ORDER BY goal."period", goal."metric"
+  `;
+  if (completedGoals.length) {
+    const completions = await tx.goalCompletion.createManyAndReturn({
+      data: completedGoals.map((goal) => ({ ...goal, userId, createdAt: now })),
+      select: { id: true, period: true, metric: true, startsOn: true },
     });
-    await tx.progressEvent.createMany({
-      data: {
-        userId,
-        kind: 'goal',
-        key: `${goal.period}:${dayKey(snapshot.startsOn)}`,
-        sourceId: completion.id,
-        xp: goal.period === 'daily' ? 25 : 75,
-        day,
-        createdAt: now,
-      },
-      skipDuplicates: true,
-    });
+    const awards = completedGoals.map(({ period, metric, startsOn }) => ({
+      userId,
+      kind: 'goal' as const,
+      key: `${period}:${dayKey(startsOn)}`,
+      sourceId: completions.find((item) => item.period === period && item.metric === metric)!.id,
+      xp: period === 'daily' ? 25 : 75,
+      day,
+      createdAt: now,
+    }));
+    await tx.progressEvent.createMany({ data: awards, skipDuplicates: true });
   }
 
   const { achievements } = await readBadges(tx, userId, now);

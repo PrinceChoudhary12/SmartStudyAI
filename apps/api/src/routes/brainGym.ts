@@ -14,7 +14,7 @@ import {
   type BrainGymGameType,
 } from '@smartstudy-ai/shared';
 import { prisma } from '../lib/prisma.js';
-import { lockProgress, recordProgress } from '../lib/progress.js';
+import { lockProgress, progressTransactionOptions, recordProgress } from '../lib/progress.js';
 import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 
 const brainGymRouter = Router();
@@ -305,7 +305,7 @@ brainGymRouter.post('/brain-gym/results', async (req, res) => {
       now,
     });
     return saved;
-  });
+  }, progressTransactionOptions);
 
   return res.status(201).json({
     success: true,

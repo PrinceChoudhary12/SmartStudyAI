@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import * as assistantProviders from './lib/ai/provider.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -98,6 +99,26 @@ describe('Auth API', () => {
     expect(response.headers['set-cookie']).toEqual(
       expect.arrayContaining([expect.stringContaining('smartstudy_session=')]),
     );
+  });
+
+  it('preserves a session cookie when the database pool is temporarily unavailable', async () => {
+    const token = createAuthToken({ userId: randomUUID(), email: 'pool-fixture@example.test' });
+    const poolError = new Prisma.PrismaClientKnownRequestError('internal connection details', {
+      code: 'P2024',
+      clientVersion: '5.22.0',
+    });
+    const lookup = vi.spyOn(prisma.user, 'findUnique').mockRejectedValueOnce(poolError);
+    try {
+      const response = await request(app)
+        .get('/api/auth/me')
+        .set('Cookie', `${env.AUTH_COOKIE_NAME}=${token}`);
+      expect(response.status).toBe(503);
+      expect(response.headers['set-cookie']).toBeUndefined();
+      expect(response.headers['retry-after']).toBe('2');
+      expect(response.text).not.toMatch(/P2024|internal connection details/);
+    } finally {
+      lookup.mockRestore();
+    }
   });
 
   it('rejects invalid registration input', async () => {
@@ -1060,6 +1081,14 @@ describe('V7 progress', () => {
     expect(
       (await request(app).put('/api/progress/goals').set('Cookie', cookie).send(goal)).status,
     ).toBe(200);
+    expect(
+      (
+        await request(app)
+          .put('/api/progress/goals')
+          .set('Cookie', cookie)
+          .send({ ...goal, period: 'weekly' })
+      ).status,
+    ).toBe(200);
     const create = () =>
       request(app).post('/api/planner/tasks').set('Cookie', cookie).send({ title: 'Review notes' });
     const task = (await create()).body.data;
@@ -1067,6 +1096,10 @@ describe('V7 progress', () => {
       request(app).patch(`/api/planner/tasks/${taskId}`).set('Cookie', cookie).send({ completed });
     const concurrent = await Promise.all([complete(task.id), complete(task.id)]);
     expect(concurrent.map((row) => row.status)).toEqual([200, 200]);
+    expect(concurrent[0].body.data.completedAt).toBe(concurrent[1].body.data.completedAt);
+    expect(new Date(concurrent[0].body.data.completedAt).toISOString()).toBe(
+      concurrent[0].body.data.completedAt,
+    );
     await complete(task.id, false);
     await complete(task.id);
     for (let index = 0; index < 5; index++)
@@ -1082,13 +1115,66 @@ describe('V7 progress', () => {
     const summary = await request(app).get('/api/progress/summary').set('Cookie', cookie);
     expect(summary.status).toBe(200);
     expect(summary.body.data).toMatchObject({
-      level: { totalXp: 75 },
-      goals: [{ target: 2, completion: { achieved: 1, target: 1 } }],
+      level: { totalXp: 150, level: 2 },
+      goals: [
+        { period: 'daily', target: 2, completion: { achieved: 1, target: 1 } },
+        { period: 'weekly', target: 1, completion: { achieved: 1, target: 1 } },
+      ],
     });
-    expect(await prisma.progressEvent.count({ where: { userId: id } })).toBe(6);
+    expect(await prisma.progressEvent.count({ where: { userId: id } })).toBe(7);
     const history = await request(app).get('/api/progress/goals/history').set('Cookie', cookie);
-    expect(history.body.data.entries).toHaveLength(1);
+    expect(history.body.data.entries).toHaveLength(2);
   });
+
+  it('rolls back delayed task completion and retries without duplicate rewards', async () => {
+    const { cookie, id } = await account('delayed-task');
+    for (const period of ['daily', 'weekly']) {
+      const goal = await request(app)
+        .put('/api/progress/goals')
+        .set('Cookie', cookie)
+        .send({ period, metric: 'tasks', target: 1, active: true });
+      expect(goal.status).toBe(200);
+    }
+    const created = await request(app)
+      .post('/api/planner/tasks')
+      .set('Cookie', cookie)
+      .send({ title: 'Delayed reward' });
+    expect(created.status).toBe(201);
+    const taskId: string = created.body.data.id;
+    const complete = () =>
+      request(app)
+        .patch(`/api/planner/tasks/${taskId}`)
+        .set('Cookie', cookie)
+        .send({ completed: true });
+    let markLocked!: () => void;
+    const locked = new Promise<void>((resolve) => {
+      markLocked = resolve;
+    });
+    const blocker = prisma.$transaction(
+      async (tx) => {
+        await lockProgress(tx, id);
+        markLocked();
+        await tx.$executeRaw`SELECT pg_sleep(10.5)`;
+      },
+      { timeout: 15_000 },
+    );
+    const [delayed] = await Promise.all([locked.then(complete), blocker]);
+    expect(delayed.status).toBe(503);
+    expect(delayed.headers['retry-after']).toBe('2');
+    expect(delayed.text).not.toContain('P2028');
+    expect(await prisma.plannerTask.findUnique({ where: { id: taskId } })).toMatchObject({
+      completedAt: null,
+    });
+    expect(await prisma.progressEvent.count({ where: { userId: id } })).toBe(0);
+    expect(await prisma.goalCompletion.count({ where: { userId: id } })).toBe(0);
+    const retry = await complete();
+    expect(retry.status).toBe(200);
+    expect((await complete()).body.data.completedAt).toBe(retry.body.data.completedAt);
+    expect(await prisma.goalCompletion.count({ where: { userId: id } })).toBe(2);
+    expect(
+      await prisma.progressEvent.aggregate({ where: { userId: id }, _sum: { xp: true } }),
+    ).toMatchObject({ _sum: { xp: 110 } });
+  }, 20_000);
 
   it('rejects premature focus rewards, then awards a server-timed session once', async () => {
     const { cookie, id } = await account('focus');
@@ -1170,6 +1256,7 @@ describe('V7 progress', () => {
       expect.objectContaining({ label: 'study' }),
     );
     const page = await request(app).get('/api/progress/history').set('Cookie', owner.cookie);
+    expect(page.status).toBe(200);
     const cursor = page.body.data.entries[0].id;
     expect(
       (
