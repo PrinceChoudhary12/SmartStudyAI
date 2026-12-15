@@ -2,10 +2,10 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { lockProgress, recordProgress } from '../lib/progress.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 
 const plannerRouter = Router();
-plannerRouter.use(requireAuth);
+plannerRouter.use('/planner', requireAuth, requireOnboarded);
 
 const taskSchema = z.object({
   title: z.string().trim().min(2).max(150),

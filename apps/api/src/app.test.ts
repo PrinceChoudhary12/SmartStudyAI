@@ -22,6 +22,19 @@ if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith('_test')) {
   );
 }
 
+async function seedCompletedProfile(userId: string) {
+  await prisma.educationProfile.create({
+    data: {
+      userId,
+      educationLevel: 'undergraduate',
+      course: 'Fixture course',
+      academicSystem: 'semester',
+      subjectNames: ['Fixture subject'],
+      onboardingCompletedAt: new Date(),
+    },
+  });
+}
+
 describe('browser request protections', () => {
   it('rejects state-changing requests from another origin', async () => {
     const response = await request(app)
@@ -247,6 +260,7 @@ describe('Study management API', () => {
       email,
       password: 'password123',
     });
+    await seedCompletedProfile(response.body.data.id);
     return {
       cookie: response.headers['set-cookie'][0].split(';')[0],
       user: response.body.data,
@@ -355,6 +369,7 @@ describe('Quiz and flashcard API', () => {
       email,
       password: 'password123',
     });
+    await seedCompletedProfile(response.body.data.id);
 
     return {
       cookie: response.headers['set-cookie'][0].split(';')[0],
@@ -551,6 +566,7 @@ describe('Brain Gym results API', () => {
       email,
       password: 'password123',
     });
+    await seedCompletedProfile(response.body.data.id);
     return response.headers['set-cookie'][0].split(';')[0];
   }
 
@@ -856,6 +872,26 @@ describe('Education profile and planner API', () => {
     const authBefore = await request(app).get('/api/auth/me').set('Cookie', cookie);
     expect(authBefore.body.data.onboardingComplete).toBe(false);
 
+    for (const path of [
+      'subjects',
+      'notes',
+      'study-sessions',
+      'moods',
+      'planner/tasks',
+      'quizzes',
+      'flashcard-decks',
+      'brain-gym/results',
+      'progress/summary',
+      'assistant/status',
+      'community/profile',
+    ]) {
+      expect((await request(app).get(`/api/${path}`).set('Cookie', cookie)).status).toBe(403);
+    }
+    expect(
+      (await request(app).post('/api/subjects').set('Cookie', cookie).send({ name: 'Denied' }))
+        .status,
+    ).toBe(403);
+
     const invalid = await request(app)
       .put('/api/profile')
       .set('Cookie', cookie)
@@ -925,6 +961,9 @@ describe('Education profile and planner API', () => {
       });
     expect(duplicate.status).toBe(400);
 
+    const current = await request(app).get('/api/auth/me').set('Cookie', cookie);
+    await seedCompletedProfile(current.body.data.id);
+
     const [profile, subject] = await Promise.all([
       request(app)
         .put('/api/profile')
@@ -954,6 +993,10 @@ describe('Education profile and planner API', () => {
     expect((await request(app).get('/api/planner/tasks')).status).toBe(401);
     const ownerCookie = await registerUser('planner-owner@example.com');
     const otherCookie = await registerUser('planner-other@example.com');
+    for (const cookie of [ownerCookie, otherCookie]) {
+      const current = await request(app).get('/api/auth/me').set('Cookie', cookie);
+      await seedCompletedProfile(current.body.data.id);
+    }
     const subject = await request(app)
       .post('/api/subjects')
       .set('Cookie', ownerCookie)
@@ -996,6 +1039,7 @@ describe('V7 progress', () => {
         password: 'password123',
       });
     expect(response.status).toBe(201);
+    await seedCompletedProfile(response.body.data.id);
     return {
       id: response.body.data.id as string,
       cookie: response.headers['set-cookie'][0].split(';')[0] as string,
@@ -1220,6 +1264,7 @@ describe('V8 assistant', () => {
         password: 'fixture-password',
       });
     expect(created.status).toBe(201);
+    await seedCompletedProfile(created.body.data.id);
     return {
       id: created.body.data.id as string,
       cookie: created.headers['set-cookie'][0].split(';')[0] as string,
@@ -1433,6 +1478,7 @@ describe('V9 community', () => {
       data: { name: `Student ${name}`, email, passwordHash: 'fixture-unused' },
       select: { id: true },
     });
+    await seedCompletedProfile(id);
     const cookie = `${env.AUTH_COOKIE_NAME}=${createAuthToken({ userId: id, email })}`;
     const api = (method: 'get' | 'put' | 'post' | 'patch' | 'delete', path: string) =>
       request(app)[method](`/api/community${path}`).set('Cookie', cookie);

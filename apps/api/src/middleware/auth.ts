@@ -29,6 +29,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         createdAt: true,
         updatedAt: true,
         sessionVersion: true,
+        educationProfile: { select: { onboardingCompletedAt: true } },
         operatorAccount: { select: { restrictedAt: true } },
       },
     });
@@ -42,7 +43,14 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       return res.status(401).json({ success: false, message: 'Authentication required.' });
     }
 
-    req.user = user;
+    req.user = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+      onboardingComplete: Boolean(user.educationProfile?.onboardingCompletedAt),
+    };
     return next();
   } catch {
     clearAuthCookie(res);
@@ -51,4 +59,14 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       message: 'Authentication required.',
     });
   }
+}
+
+export function requireOnboarded(req: Request, res: Response, next: NextFunction) {
+  if (!req.user?.onboardingComplete) {
+    return res.status(403).json({
+      success: false,
+      message: 'Complete your academic profile before using study tools.',
+    });
+  }
+  return next();
 }

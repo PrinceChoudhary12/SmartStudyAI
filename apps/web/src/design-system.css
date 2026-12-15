@@ -28,7 +28,8 @@
   --gutter: clamp(1rem, 3.2vw, 3rem);
 }
 
-.app-shell.dark {
+.app-shell.dark,
+.onboarding-layout.dark {
   color-scheme: dark;
   --bg: #1c1e20;
   --bg-elevated: #222426;
@@ -54,7 +55,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .guest-surface {
+  .guest-surface:not(.onboarding-layout) {
     color-scheme: dark;
     --bg: #1c1e20;
     --bg-elevated: #222426;

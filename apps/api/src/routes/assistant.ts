@@ -2,7 +2,7 @@ import { Router, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 import {
   aiConfig,
   getAiProvider,
@@ -18,6 +18,7 @@ export const assistantRouter = Router();
 assistantRouter.use(
   '/assistant',
   requireAuth,
+  requireOnboarded,
   (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();

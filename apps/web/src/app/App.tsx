@@ -8,6 +8,7 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom';
+import { OnboardingLayout } from '../components/layout/OnboardingLayout';
 import { AppShell } from '../components/layout/AppShell';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { LoginPage } from '../pages/LoginPage';
@@ -22,6 +23,7 @@ import { MoodPage } from '../pages/MoodPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { StudyPage } from '../pages/StudyPage';
 import { OnboardingPage } from '../pages/OnboardingPage';
+import { clearOnboardingDraft } from '../lib/onboardingDraft';
 import { AchievementsPage, GoalsPage, ProgressPage } from '../pages/ProgressPages';
 import { ProfilePage } from '../pages/ProfilePage';
 import { CommunityPage } from '../pages/community/CommunityPage';
@@ -174,20 +176,23 @@ function NotFoundPage() {
   );
 }
 
+type Theme = 'light' | 'dark';
+
 function ProtectedLayout({
   user,
   onLogout,
   onProfileUpdated,
+  theme,
+  updateTheme,
 }: {
   user: AuthUser;
   onLogout: () => void;
   onProfileUpdated: () => Promise<void>;
+  theme: Theme;
+  updateTheme: (theme: Theme) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
-    window.localStorage.getItem('smartstudy-theme') === 'dark' ? 'dark' : 'light',
-  );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [administrator, setAdministrator] = useState(false);
   useEffect(() => {
@@ -218,19 +223,11 @@ function ProtectedLayout({
   const currentPage = availableNav.find(
     (item) =>
       item.path === normalizedPath ||
-      (item.id === 'community' && normalizedPath.startsWith('/community/')),
+      (item.id === 'community' && normalizedPath.startsWith('/community/')) ||
+      (item.id === 'profile' && normalizedPath === '/profile/academic'),
   );
   const pageLabel =
-    currentPage?.label ?? (normalizedPath === '/setup' ? 'Academic setup' : 'Workspace');
-
-  const updateTheme = (nextTheme: 'light' | 'dark') => {
-    window.localStorage.setItem('smartstudy-theme', nextTheme);
-    setTheme(nextTheme);
-  };
-
-  if (!user.onboardingComplete && location.pathname !== '/setup') {
-    return <Navigate to="/setup" replace />;
-  }
+    currentPage?.label ?? (normalizedPath === '/profile/academic' ? 'Profile' : 'Workspace');
 
   return (
     <AppShell
@@ -250,14 +247,12 @@ function ProtectedLayout({
       mobileOpen={mobileOpen}
       onMobileOpenChange={setMobileOpen}
       userName={user.name}
-      headerAction={
-        user.onboardingComplete ? <NotificationBell revision={communityRevision} /> : null
-      }
+      headerAction={<NotificationBell revision={communityRevision} />}
     >
       <Routes>
         <Route
-          path="/setup"
-          element={<OnboardingPage onLogout={onLogout} onComplete={onProfileUpdated} />}
+          path="/profile/academic"
+          element={<OnboardingPage editing userId={user.id} onComplete={onProfileUpdated} />}
         />
         <Route
           path="/"
@@ -330,33 +325,38 @@ function AppRoutes() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
+  const [theme, setTheme] = useState<Theme>(() =>
+    window.localStorage.getItem('smartstudy-theme') === 'dark' ? 'dark' : 'light',
+  );
+
+  const updateTheme = (nextTheme: Theme) => {
+    window.localStorage.setItem('smartstudy-theme', nextTheme);
+    setTheme(nextTheme);
+  };
+
   const fetchCurrentUser = async () => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/auth/me`, {
-        credentials: 'include',
-      });
-
-      if (!response.ok) {
-        setUser(null);
-        return;
-      }
-
-      const payload = (await response.json()) as {
-        success?: boolean;
-        data?: AuthUser;
-      };
-
-      setUser(payload.success && payload.data ? payload.data : null);
-      return payload.success && payload.data ? payload.data : null;
-    } catch {
+    const response = await fetch(`${API_BASE_URL}/auth/me`, { credentials: 'include' });
+    if (response.status === 401) {
       setUser(null);
-    } finally {
-      setAuthLoading(false);
+      return null;
     }
+    if (!response.ok) throw new Error('Your session could not be verified. Try again.');
+    const payload = (await response.json()) as { success?: boolean; data?: AuthUser };
+    if (!payload.success || !payload.data) throw new Error('Your session could not be verified.');
+    setUser(payload.data);
+    return payload.data;
+  };
+
+  const confirmAcademicProfile = async () => {
+    const confirmed = await fetchCurrentUser();
+    if (!confirmed?.onboardingComplete)
+      throw new Error('Setup could not be confirmed. Try finishing setup again.');
   };
 
   useEffect(() => {
-    void fetchCurrentUser();
+    void fetchCurrentUser()
+      .catch(() => setUser(null))
+      .finally(() => setAuthLoading(false));
   }, []);
 
   const handleLogout = async () => {
@@ -368,8 +368,9 @@ function AppRoutes() {
     } catch {
       // ignore logout errors so the UI still clears the local session state
     } finally {
+      if (user && !user.onboardingComplete) clearOnboardingDraft(user.id);
       setUser(null);
-      navigate('/login');
+      navigate('/login', { replace: true });
     }
   };
 
@@ -416,18 +417,36 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/setup"
+        element={
+          !user ? (
+            <Navigate to="/login" replace />
+          ) : user.onboardingComplete ? (
+            <Navigate to="/" replace />
+          ) : (
+            <OnboardingLayout
+              theme={theme}
+              onToggleTheme={() => updateTheme(theme === 'light' ? 'dark' : 'light')}
+              onLogout={handleLogout}
+            >
+              <OnboardingPage key={user.id} userId={user.id} onComplete={confirmAcademicProfile} />
+            </OnboardingLayout>
+          )
+        }
+      />
+      <Route
         path="/*"
         element={
-          user ? (
+          user?.onboardingComplete ? (
             <ProtectedLayout
               user={user}
               onLogout={handleLogout}
-              onProfileUpdated={async () => {
-                await fetchCurrentUser();
-              }}
+              onProfileUpdated={confirmAcademicProfile}
+              theme={theme}
+              updateTheme={updateTheme}
             />
           ) : (
-            <Navigate to="/login" replace />
+            <Navigate to={user ? '/setup' : '/login'} replace />
           )
         }
       />

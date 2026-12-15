@@ -6,15 +6,18 @@ import AxeBuilder from '@axe-core/playwright';
 
 const password = 'browser-test-password-2026';
 
-async function onboard(page: Page) {
+async function register(page: Page) {
   const email = `browser-${randomUUID()}@example.test`;
   await page.goto('/register');
   await page.getByPlaceholder('Alex Student').fill('Browser Student');
   await page.getByPlaceholder('student@example.com').fill(email);
   await page.getByPlaceholder('At least 8 characters').fill(password);
   await page.locator('button[type=submit]').click();
-  await expect(page.getByRole('heading', { name: 'Make this space yours' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Set up your academic profile' })).toBeVisible();
+  return email;
+}
 
+async function fillAcademicSetup(page: Page) {
   const next = () => page.getByRole('button', { name: 'Continue', exact: true }).click();
 
   await page.getByRole('button', { name: /Competitive exam preparation/ }).click();
@@ -30,6 +33,11 @@ async function onboard(page: Page) {
   await page.getByPlaceholder('e.g. Organic chemistry').fill('Applied Mathematics');
   await page.getByRole('button', { name: 'Add subject' }).click();
   await next();
+}
+
+async function onboard(page: Page) {
+  const email = await register(page);
+  await fillAcademicSetup(page);
   await page.getByRole('button', { name: 'Finish setup' }).click();
   await expect(page).toHaveURL('/');
   return email;
@@ -38,6 +46,114 @@ async function onboard(page: Page) {
 function gameCard(page: Page, title: string) {
   return page.locator('.gym-game-card').filter({ has: page.getByRole('heading', { name: title }) });
 }
+
+test('standalone setup gates navigation until the server confirms the profile', async ({
+  page,
+}) => {
+  const email = await register(page);
+  const shell = page.locator('.app-shell, .sidebar, .topbar');
+  const wizard = page.getByRole('heading', { name: 'Set up your academic profile' });
+  await expect(shell).toHaveCount(0);
+  for (const path of [
+    '/',
+    '/subjects',
+    '/planner',
+    '/settings',
+    '/profile/academic',
+    '/community/messages',
+    '/admin',
+  ]) {
+    await page.goto(path);
+    await expect(page).toHaveURL('/setup');
+    await expect(shell).toHaveCount(0);
+  }
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ['light', 'dark']) {
+      await expect(wizard).toBeVisible();
+      await expect(page.locator('.onboarding-layout')).toHaveClass(new RegExp(theme));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      const result = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze();
+      expect(
+        result.violations.map(({ id, nodes }) => ({
+          id,
+          targets: nodes.map((node) => node.target),
+        })),
+      ).toEqual([]);
+      await page.getByRole('button', { name: /Switch to .* theme/ }).press('Enter');
+    }
+  }
+  await page.getByRole('button', { name: /Competitive exam preparation/ }).click();
+  await page.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'What are you studying?' })).toBeFocused();
+  await expect(page.locator('[aria-current=step]')).toContainText('Course');
+  const course = page.getByPlaceholder('Enter your course or program');
+  await course.fill('Draft Entrance Exam');
+  await page.reload();
+  await expect(course).toHaveValue('Draft Entrance Exam');
+  await expect(shell).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL('/login');
+  const login = async () => {
+    await page.getByPlaceholder('student@example.com').fill(email);
+    await page.getByPlaceholder('At least 8 characters').fill(password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  };
+  await login();
+  await expect(page).toHaveURL('/setup');
+  await expect(wizard).toBeVisible();
+  await expect(shell).toHaveCount(0);
+  await fillAcademicSetup(page);
+
+  await page.route('**/api/profile', async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    await route.fulfill({
+      status: 503,
+      json: { success: false, message: 'Profile could not be saved. Try again.' },
+    });
+  });
+  const finish = page.getByRole('button', { name: 'Finish setup' });
+  await finish.click();
+  await expect(page.getByRole('alert')).toHaveText('Profile could not be saved. Try again.');
+  await expect(page).toHaveURL('/setup');
+  await expect(shell).toHaveCount(0);
+  await page.unroute('**/api/profile');
+
+  await page.route('**/api/auth/me', async (route) => {
+    await route.fulfill({ status: 503, json: { success: false } });
+  });
+  await finish.click();
+  await expect(page.getByRole('alert')).toHaveText(
+    'Your session could not be verified. Try again.',
+  );
+  await expect(page).toHaveURL('/setup');
+  await expect(shell).toHaveCount(0);
+  await page.unroute('**/api/auth/me');
+
+  await finish.click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: 'Open navigation' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('summary[aria-label^="Account for"]').click();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await login();
+  await expect(page).toHaveURL('/');
+  await page.goto('/profile');
+  await page.getByRole('link', { name: 'Edit study profile' }).click();
+  await expect(page).toHaveURL('/profile/academic');
+  await expect(page.getByRole('heading', { name: 'Edit your academic profile' })).toBeVisible();
+  for (let step = 0; step < 4; step++) await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page).toHaveURL('/profile');
+});
 
 test('onboarding and Attention Scan persist across logout and login', async ({ page }) => {
   const email = await onboard(page);
@@ -122,7 +238,7 @@ test('signed-in routes fit seven widths in both themes', async ({ page }) => {
     '/assistant',
     '/profile',
     '/settings',
-    '/setup',
+    '/profile/academic',
     '/progress',
     '/achievements',
     '/goals',

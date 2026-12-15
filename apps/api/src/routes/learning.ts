@@ -3,10 +3,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { lockProgress, recordProgress } from '../lib/progress.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 
 const learningRouter = Router();
-learningRouter.use(requireAuth);
+learningRouter.use(
+  ['/quizzes', '/quiz-questions', '/quiz-attempts', '/flashcard-decks', '/flashcards'],
+  requireAuth,
+  requireOnboarded,
+);
 
 const listFilters = z.object({
   subject: z.string().trim().max(128).optional(),

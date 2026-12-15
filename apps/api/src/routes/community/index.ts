@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { env } from '../../config/env.js';
-import { requireAuth } from '../../middleware/auth.js';
+import { requireAuth, requireOnboarded } from '../../middleware/auth.js';
 import { challenges } from './challenges.js';
 import { groups } from './groups.js';
 import { safety } from './safety.js';
@@ -40,6 +40,7 @@ export const communityRouter = Router();
 communityRouter.use(
   '/community',
   requireAuth,
+  requireOnboarded,
   (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
