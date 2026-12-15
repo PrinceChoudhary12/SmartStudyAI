@@ -182,7 +182,7 @@ export function AppShell({
                 aria-label={`Account for ${userName}`}
               >
                 <span className="account-avatar" aria-hidden="true">
-                  {userName.trim().slice(0, 1).toUpperCase()}
+                  <WorkspaceIcon name="profile" />
                 </span>
                 <span className="account-name" aria-hidden="true">
                   {userName}
