@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { loadAiConfig, ollamaProvider } from './provider.js';
+import { hostedProvider } from './hosted.js';
 import { scheduleDraft, validateDraft } from './drafts.js';
 
 const signal = () => new AbortController().signal;
@@ -128,5 +129,73 @@ describe('assistant draft validation', () => {
         now,
       ),
     ).toBeNull();
+  });
+});
+
+describe('hosted assistant safety', () => {
+  const config = {
+    base: 'https://api.groq.com/openai/v1',
+    model: 'fixture-model',
+    key: 'test-inference-key',
+    moderationKey: 'test-moderation-key',
+  };
+  const allowed = () => Response.json({ results: [{ flagged: false }] });
+  const flagged = () => Response.json({ results: [{ flagged: true }] });
+  const result = () =>
+    new Response(
+      'data: {"choices":[{"delta":{"content":"One half"},"finish_reason":null}]}\n\n' +
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n' +
+        'data: [DONE]\n\n',
+    );
+
+  it('requires explicit hosted approval and rejects hosting in pilot mode', () => {
+    const env = {
+      AI_PROVIDER: 'compatible',
+      AI_COMPATIBLE_BASE_URL: config.base,
+      AI_COMPATIBLE_MODEL: config.model,
+      AI_COMPATIBLE_KEY: config.key,
+      AI_MODERATION_KEY: config.moderationKey,
+    };
+    expect(() => loadAiConfig(env)).toThrow();
+    expect(() =>
+      loadAiConfig({ ...env, AI_HOSTED_APPROVED: 'yes', DEPLOYMENT_MODE: 'pilot' }),
+    ).toThrow();
+    expect(loadAiConfig({ ...env, AI_HOSTED_APPROVED: 'yes' }).AI_PROVIDER).toBe('compatible');
+  });
+
+  it('checks untrusted user input before inference and withholds flagged output', async () => {
+    const denied = vi.fn<typeof fetch>().mockResolvedValueOnce(flagged());
+    await expect(
+      hostedProvider(config, denied).generate({ messages, signal: signal() }),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(denied).toHaveBeenCalledTimes(1);
+    const output = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(allowed())
+      .mockResolvedValueOnce(result())
+      .mockResolvedValueOnce(flagged());
+    const onText = vi.fn();
+    await expect(
+      hostedProvider(config, output).generate({ messages, signal: signal(), onText }),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(onText).not.toHaveBeenCalled();
+  });
+
+  it('emits compatible assistant output only after both moderation checks', async () => {
+    const client = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(allowed())
+      .mockResolvedValueOnce(result())
+      .mockResolvedValueOnce(allowed());
+    const onText = vi.fn();
+    await expect(
+      hostedProvider(config, client).generate({ messages, signal: signal(), onText }),
+    ).resolves.toEqual({ text: 'One half' });
+    expect(onText).toHaveBeenCalledExactlyOnceWith('One half');
+    expect(client).toHaveBeenNthCalledWith(
+      2,
+      `${config.base}/chat/completions`,
+      expect.objectContaining({ redirect: 'error' }),
+    );
   });
 });

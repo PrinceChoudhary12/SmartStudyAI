@@ -72,9 +72,9 @@ test('standalone setup gates navigation until the server confirms the profile', 
     for (const theme of ['light', 'dark']) {
       await expect(wizard).toBeVisible();
       await expect(page.locator('.onboarding-layout')).toHaveClass(new RegExp(theme));
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-        width,
-      );
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+        .toBeLessThanOrEqual(width);
       const result = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
         .analyze();
@@ -420,10 +420,6 @@ test('the labeled AI fixture supports private chat and explicit artifact confirm
   const ownerEmail = await onboard(page);
   await page.goto('/assistant');
   await expect(page.getByText(/Test fixture provider/)).toBeVisible();
-  await page
-    .getByRole('combobox', { name: 'Assistant subject' })
-    .selectOption({ label: 'Applied Mathematics' });
-  await page.getByText('Context and response preferences', { exact: true }).click();
   await page.getByLabel('Import plain text').setInputFiles({
     name: 'fake.pdf',
     mimeType: 'application/pdf',
@@ -436,19 +432,32 @@ test('the labeled AI fixture supports private chat and explicit artifact confirm
     buffer: Buffer.from('One half is one of two equal parts.'),
   });
   await expect(page.getByText('Selected text · fractions.txt')).toBeVisible();
-  const prompt = page.getByRole('textbox', { name: 'Study prompt' });
+  const prompt = page.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.fill('Explain one half');
-  await prompt.press('Control+Enter');
+  await prompt.press('Enter');
   await expect(page.getByRole('button', { name: 'Copy response' })).toBeVisible();
   await expect(
     page.getByText('Test fixture response. A fraction describes equal parts of a whole.', {
       exact: true,
     }),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Regenerate response' }).click();
+  await expect(page.getByRole('button', { name: 'Regenerate response' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Copy response' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Edit message' }).click();
+  await prompt.fill('Explain one half using a pizza');
+  await prompt.press('Enter');
+  await expect(page.getByRole('article', { name: 'Your message', exact: true })).toHaveText(
+    /Explain one half using a pizza/,
+  );
+  await expect(page.getByRole('button', { name: 'Copy response' })).toHaveCount(1);
+  await page.getByText('Conversation actions', { exact: true }).click();
   await page.getByRole('textbox', { name: 'Conversation title' }).fill('My fraction notes');
   await page.getByRole('button', { name: 'Rename chat' }).click();
   await expect(page.getByRole('button', { name: 'My fraction notes' })).toBeVisible();
   await page.reload();
+  await page.getByRole('searchbox', { name: 'Search chats' }).fill('pizza');
+  await expect(page.getByRole('button', { name: 'My fraction notes' })).toBeVisible();
   await page.getByRole('button', { name: 'My fraction notes' }).click();
   await expect(page.getByRole('button', { name: 'Copy response' })).toBeVisible();
 
@@ -457,10 +466,14 @@ test('the labeled AI fixture supports private chat and explicit artifact confirm
     ['flashcards', 'Fractions cards', '/flashcards'],
     ['plan', 'Fractions plan', '/planner'],
   ]) {
-    await page.getByRole('combobox', { name: 'Study mode' }).selectOption(mode);
-    await page.getByRole('spinbutton', { name: 'Items', exact: true }).fill('1');
-    await prompt.fill(topic);
-    await page.getByRole('button', { name: 'Generate draft' }).click();
+    const request =
+      mode === 'quiz'
+        ? 'Create 1 quiz about fractions'
+        : mode === 'flashcards'
+          ? 'Create 1 flashcard about fractions'
+          : 'Create a 1-day study plan about fractions';
+    await prompt.fill(request);
+    await page.getByRole('button', { name: 'Send message' }).click();
     await expect(page.getByRole('heading', { name: 'Review AI draft' })).toBeVisible();
     await page.getByRole('textbox', { name: 'Draft title' }).fill(topic);
     await page.getByRole('button', { name: 'Save selected items' }).click();
@@ -483,6 +496,7 @@ test('the labeled AI fixture supports private chat and explicit artifact confirm
   await onboard(page);
   await page.goto('/assistant');
   await expect(page.getByText('No conversations found.')).toBeVisible();
+  await page.getByText('Saved drafts', { exact: true }).click();
   await expect(page.getByText('No drafts yet.')).toBeVisible();
   await page.context().clearCookies();
   await page.goto('/login');
@@ -492,9 +506,100 @@ test('the labeled AI fixture supports private chat and explicit artifact confirm
   await expect(page).toHaveURL('/');
   await page.goto('/assistant');
   await page.getByRole('button', { name: 'My fraction notes' }).click();
+  await page.getByText('Conversation actions', { exact: true }).click();
   await page.getByRole('button', { name: 'Delete chat', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm deletion' }).click();
   await expect(page.getByRole('button', { name: 'My fraction notes' })).toHaveCount(0);
+});
+
+test('assistant drawer, stopped stream and Markdown remain safe on mobile', async ({ page }) => {
+  await onboard(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/assistant');
+  const history = page.getByRole('button', { name: 'Chat history' });
+  await expect(history).toHaveAttribute('aria-expanded', 'false');
+  await history.click();
+  await page.getByRole('searchbox', { name: 'Search chats' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
+  await expect(history).toHaveAttribute('aria-expanded', 'false');
+  const text = page.getByRole('textbox', { name: 'Message', exact: true });
+  await text.fill('Check safe Markdown');
+  let releaseRequest: () => void = () => {};
+  const holdRequest = new Promise<void>((resolve) => {
+    releaseRequest = resolve;
+  });
+  const dispatched = page.waitForRequest(
+    (request) => request.method() === 'POST' && request.url().endsWith('/messages'),
+  );
+  await page.route('**/assistant/conversations/*/messages', async (route) => {
+    await holdRequest;
+    await route.abort().catch(() => undefined);
+  });
+  await page.getByRole('button', { name: 'Send message' }).click();
+  try {
+    await dispatched;
+    await page.getByRole('button', { name: 'Stop generation' }).press('Space');
+    await expect(page.getByRole('alert')).toHaveText(/Generation stopped/);
+  } finally {
+    releaseRequest();
+  }
+  await expect(page.getByRole('alert')).toHaveText(/Generation stopped/);
+  await expect(text).toHaveValue('Check safe Markdown');
+  await page.unrouteAll({ behavior: 'wait' });
+  const markdown =
+    '<custom-element>Literal markup</custom-element>\n- First\n- Second\n```python\nreturn 1\n```';
+  await page.route(/\/assistant\/conversations\/[^/?]+\?page=1$/, (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          conversation: {
+            id: new URL(route.request().url()).pathname.split('/').at(-1),
+            title: 'Check safe Markdown',
+            subjectId: null,
+            updatedAt: new Date().toISOString(),
+          },
+          messages: [
+            { id: 'user-fixture', role: 'user', text: 'Check safe Markdown' },
+            { id: 'assistant-fixture', role: 'assistant', text: markdown },
+          ],
+          hasMore: false,
+        },
+      },
+    }),
+  );
+  await page.route('**/assistant/conversations/*/messages', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/x-ndjson',
+      body: JSON.stringify({ text: markdown }) + '\n' + JSON.stringify({ done: true }) + '\n',
+    }),
+  );
+  await page.getByRole('button', { name: 'Send message' }).click();
+  const reply = page.getByRole('article', { name: 'Assistant response', exact: true });
+  await expect(
+    reply.getByText('<custom-element>Literal markup</custom-element>', { exact: true }),
+  ).toBeVisible();
+  await expect(reply.locator('custom-element')).toHaveCount(0);
+  await expect(reply.getByRole('listitem')).toHaveCount(2);
+  await expect(reply.getByRole('button', { name: 'Copy code' })).toBeVisible();
+  for (const color of ['dark', 'light']) {
+    await page.getByRole('button', { name: `Switch to ${color} theme` }).click();
+    const audit = await new AxeBuilder({ page })
+      .include('.chat-workspace')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(
+      audit.violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) })),
+    ).toEqual([]);
+  }
+  for (const width of [360, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
+  }
 });
 
 const communityApi = 'http://127.0.0.1:55468/api';

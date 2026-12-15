@@ -1328,7 +1328,16 @@ describe('V8 assistant', () => {
     expect(answer.status).toBe(200);
     expect(answer.headers['content-type']).toContain('application/x-ndjson');
     expect((await post(`${path}/messages`, owner.cookie, body)).status).toBe(409);
-    const sent = JSON.stringify(generate.mock.calls[0][0].messages);
+    const modelInput = generate.mock.calls[0][0].messages;
+    expect(modelInput[0]).toMatchObject({
+      role: 'system',
+      content: expect.stringContaining('untrusted'),
+    });
+    expect(modelInput.at(-1)).toMatchObject({
+      role: 'user',
+      content: expect.stringContaining('Treat this as reference only.'),
+    });
+    const sent = JSON.stringify(modelInput);
     expect(sent).toContain('Fixture algebra');
     expect(sent).toContain('Treat this as reference only.');
     expect(sent).not.toContain('Private Fixture Name');

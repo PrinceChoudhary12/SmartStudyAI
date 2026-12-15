@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { hostedProvider } from './hosted.js';
+export { ProviderPolicyError } from './hosted.js';
 
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 type Draft = { kind: 'quiz' | 'flashcards' | 'plan'; count: number; schema: object };
@@ -10,14 +12,24 @@ export type GenerateOptions = {
   draft?: Draft;
 };
 export interface Provider {
-  mode: 'ollama' | 'test';
+  mode: 'ollama' | 'test' | 'compatible';
   model: string;
   generate(options: GenerateOptions): Promise<Generation>;
 }
 
 const configSchema = z.object({
-  AI_PROVIDER: z.enum(['disabled', 'ollama', 'test']).default('disabled'),
+  AI_PROVIDER: z.enum(['disabled', 'ollama', 'test', 'compatible']).default('disabled'),
   AI_MODEL: z.enum(['qwen2.5:1.5b', 'qwen2.5:7b']).default('qwen2.5:1.5b'),
+  AI_COMPATIBLE_BASE_URL: z
+    .enum(['https://api.openai.com/v1', 'https://api.groq.com/openai/v1'])
+    .optional(),
+  AI_COMPATIBLE_MODEL: z
+    .string()
+    .regex(/^[a-zA-Z0-9_./:-]{1,100}$/)
+    .optional(),
+  AI_COMPATIBLE_KEY: z.string().min(10).optional(),
+  AI_MODERATION_KEY: z.string().min(10).optional(),
+  AI_HOSTED_APPROVED: z.enum(['yes', 'no']).default('no'),
   AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(60_000),
   AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(1000).default(100),
   AI_DAILY_LIMIT: z.coerce.number().int().min(1).max(30).default(10),
@@ -27,6 +39,18 @@ export function loadAiConfig(values: NodeJS.ProcessEnv) {
   const config = configSchema.parse(values);
   if (config.AI_PROVIDER === 'test' && values.NODE_ENV !== 'test')
     throw new Error('The fixture AI provider requires NODE_ENV=test.');
+  if (
+    config.AI_PROVIDER === 'compatible' &&
+    (config.AI_HOSTED_APPROVED !== 'yes' ||
+      values.DEPLOYMENT_MODE === 'pilot' ||
+      !config.AI_COMPATIBLE_BASE_URL ||
+      !config.AI_COMPATIBLE_MODEL ||
+      !config.AI_COMPATIBLE_KEY ||
+      !config.AI_MODERATION_KEY)
+  )
+    throw new Error(
+      'Hosted AI requires explicit operator approval, an allowlisted provider, and moderation credentials.',
+    );
   return config;
 }
 export const aiConfig = loadAiConfig(process.env);
@@ -149,7 +173,14 @@ const configuredProvider: Provider | null =
     ? ollamaProvider(aiConfig.AI_MODEL)
     : aiConfig.AI_PROVIDER === 'test'
       ? fixtureProvider()
-      : null;
+      : aiConfig.AI_PROVIDER === 'compatible'
+        ? hostedProvider({
+            base: aiConfig.AI_COMPATIBLE_BASE_URL!,
+            model: aiConfig.AI_COMPATIBLE_MODEL!,
+            key: aiConfig.AI_COMPATIBLE_KEY!,
+            moderationKey: aiConfig.AI_MODERATION_KEY!,
+          })
+        : null;
 
 export function getAiProvider() {
   return configuredProvider;
