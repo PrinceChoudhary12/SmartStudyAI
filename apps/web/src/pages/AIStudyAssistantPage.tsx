@@ -1041,8 +1041,16 @@ export function AIStudyAssistantPage() {
             {chatLoading && <p role="status">Loading conversation…</p>}
             {!messages.length && !sending && !draft && !chatLoading && (
               <div className="chat-welcome">
-                <h3>How can I help you today?</h3>
-                <p>Ask a question, work through an idea, or draft something to study.</p>
+                <h3>
+                  {!status
+                    ? 'Checking assistant availability…'
+                    : enabled
+                      ? 'How can I help you today?'
+                      : 'AI chat is unavailable'}
+                </h3>
+                {enabled && (
+                  <p>Ask a question, work through an idea, or draft something to study.</p>
+                )}
                 {enabled && (
                   <div className="chat-actions">
                     {['Explain a concept', 'Brainstorm ideas', 'Practice an interview'].map(
@@ -1175,236 +1183,238 @@ export function AIStudyAssistantPage() {
               The AI provider is disabled. Conversation history and saved drafts remain available.
             </p>
           )}
-          <form
-            className="chat-composer"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void send(prompt, editReply);
-            }}
-          >
-            {hosted && (
-              <p className="chat-disclosure">
-                Messages and recent chat context are sent to {status?.hostedTarget}. Keep personal
-                data out of messages.
-              </p>
-            )}
-            {hosted && (
-              <label className="chat-check">
-                <input
-                  type="checkbox"
-                  checked={allowHosted}
-                  onChange={(event) =>
-                    setAllowedHostedTarget(
-                      event.target.checked ? (status?.hostedTarget ?? undefined) : undefined,
-                    )
-                  }
-                />{' '}
-                Allow hosted processing for this session
-              </label>
-            )}
-            {attachment && (
-              <div className="chat-actions">
-                <span>Selected text · {attachment.name}</span>
-                <button
-                  type="button"
-                  className="text-action"
-                  onClick={() => setAttachment(undefined)}
-                >
-                  Remove attachment
-                </button>
-              </div>
-            )}
-            {editReply && (
-              <div className="chat-actions">
-                <span>Editing your latest message</span>
-                <button
-                  type="button"
-                  className="text-action"
-                  onClick={() => {
-                    setEditReply(undefined);
-                    setPrompt('');
-                  }}
-                >
-                  Cancel edit
-                </button>
-              </div>
-            )}
-            <label className="progress-visually-hidden" htmlFor="assistant-message">
-              Message
-            </label>
-            <textarea
-              id="assistant-message"
-              ref={input}
-              value={prompt}
-              rows={1}
-              maxLength={2400}
-              disabled={!enabled}
-              placeholder="Ask anything..."
-              onChange={(event) => setPrompt(event.target.value)}
-              onKeyDown={(event) => {
-                if (
-                  event.key === 'Enter' &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing &&
-                  window.matchMedia('(pointer: fine)').matches
-                ) {
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }
+          {enabled && (
+            <form
+              className="chat-composer"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void send(prompt, editReply);
               }}
-            />
-            <div className="chat-composer-bar">
-              <div className="chat-actions">
-                {enabled && !hosted && (
-                  <>
-                    <input
-                      ref={fileInput}
-                      aria-label="Import plain text"
-                      type="file"
-                      hidden
-                      accept=".txt,.md,.csv"
-                      onChange={(event) => {
-                        void importText(event.currentTarget.files?.[0]);
-                        event.currentTarget.value = '';
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={busy}
-                      title="UTF-8 .txt, .md, or .csv"
-                      onClick={() => fileInput.current?.click()}
-                    >
-                      Attach text
-                    </button>
-                  </>
-                )}
-                {enabled && (
-                  <details
-                    className="chat-tools"
-                    onToggle={(event) => {
-                      if (event.currentTarget.open && !hosted && !subjects.length)
-                        handle(async () => {
-                          const [allSubjects, allNotes] = await Promise.all([
-                            request<Choice[]>('/subjects'),
-                            request<{ id: string; title: string }[]>('/notes'),
-                          ]);
-                          setSubjects(allSubjects);
-                          setNotes(allNotes.map((item) => ({ id: item.id, name: item.title })));
-                        });
+            >
+              {hosted && (
+                <p className="chat-disclosure">
+                  Messages and recent chat context are sent to {status?.hostedTarget}. Keep personal
+                  data out of messages.
+                </p>
+              )}
+              {hosted && (
+                <label className="chat-check">
+                  <input
+                    type="checkbox"
+                    checked={allowHosted}
+                    onChange={(event) =>
+                      setAllowedHostedTarget(
+                        event.target.checked ? (status?.hostedTarget ?? undefined) : undefined,
+                      )
+                    }
+                  />{' '}
+                  Allow hosted processing for this session
+                </label>
+              )}
+              {attachment && (
+                <div className="chat-actions">
+                  <span>Selected text · {attachment.name}</span>
+                  <button
+                    type="button"
+                    className="text-action"
+                    onClick={() => setAttachment(undefined)}
+                  >
+                    Remove attachment
+                  </button>
+                </div>
+              )}
+              {editReply && (
+                <div className="chat-actions">
+                  <span>Editing your latest message</span>
+                  <button
+                    type="button"
+                    className="text-action"
+                    onClick={() => {
+                      setEditReply(undefined);
+                      setPrompt('');
                     }}
                   >
-                    <summary>Tools and context</summary>
-                    <label className="field-label">
-                      Response language
-                      <select
-                        value={language}
-                        onChange={(event) => setLanguage(event.target.value)}
+                    Cancel edit
+                  </button>
+                </div>
+              )}
+              <label className="progress-visually-hidden" htmlFor="assistant-message">
+                Message
+              </label>
+              <textarea
+                id="assistant-message"
+                ref={input}
+                value={prompt}
+                rows={1}
+                maxLength={2400}
+                disabled={!enabled}
+                placeholder="Ask anything..."
+                onChange={(event) => setPrompt(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === 'Enter' &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing &&
+                    window.matchMedia('(pointer: fine)').matches
+                  ) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
+              />
+              <div className="chat-composer-bar">
+                <div className="chat-actions">
+                  {enabled && !hosted && (
+                    <>
+                      <input
+                        ref={fileInput}
+                        aria-label="Import plain text"
+                        type="file"
+                        hidden
+                        accept=".txt,.md,.csv"
+                        onChange={(event) => {
+                          void importText(event.currentTarget.files?.[0]);
+                          event.currentTarget.value = '';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={busy}
+                        title="UTF-8 .txt, .md, or .csv"
+                        onClick={() => fileInput.current?.click()}
                       >
-                        <option value="auto">Automatic</option>
-                        {['English', 'Hindi', 'Hinglish', 'Punjabi', 'Spanish', 'French'].map(
-                          (option) => (
-                            <option key={option}>{option}</option>
-                          ),
-                        )}
-                      </select>
-                    </label>
-                    <label className="field-label">
-                      Draft type
-                      <select
-                        value={draftKind ?? ''}
-                        onChange={(event) =>
-                          setDraftKind((event.target.value || undefined) as Kind | undefined)
-                        }
-                      >
-                        <option value="">Automatic</option>
-                        <option value="quiz">Quiz</option>
-                        <option value="flashcards">Flashcards</option>
-                        {!hosted && <option value="plan">Study plan</option>}
-                      </select>
-                    </label>
-                    {!hosted && (
-                      <>
-                        {!chat && (
+                        Attach text
+                      </button>
+                    </>
+                  )}
+                  {enabled && (
+                    <details
+                      className="chat-tools"
+                      onToggle={(event) => {
+                        if (event.currentTarget.open && !hosted && !subjects.length)
+                          handle(async () => {
+                            const [allSubjects, allNotes] = await Promise.all([
+                              request<Choice[]>('/subjects'),
+                              request<{ id: string; title: string }[]>('/notes'),
+                            ]);
+                            setSubjects(allSubjects);
+                            setNotes(allNotes.map((item) => ({ id: item.id, name: item.title })));
+                          });
+                      }}
+                    >
+                      <summary>Tools and context</summary>
+                      <label className="field-label">
+                        Response language
+                        <select
+                          value={language}
+                          onChange={(event) => setLanguage(event.target.value)}
+                        >
+                          <option value="auto">Automatic</option>
+                          {['English', 'Hindi', 'Hinglish', 'Punjabi', 'Spanish', 'French'].map(
+                            (option) => (
+                              <option key={option}>{option}</option>
+                            ),
+                          )}
+                        </select>
+                      </label>
+                      <label className="field-label">
+                        Draft type
+                        <select
+                          value={draftKind ?? ''}
+                          onChange={(event) =>
+                            setDraftKind((event.target.value || undefined) as Kind | undefined)
+                          }
+                        >
+                          <option value="">Automatic</option>
+                          <option value="quiz">Quiz</option>
+                          <option value="flashcards">Flashcards</option>
+                          {!hosted && <option value="plan">Study plan</option>}
+                        </select>
+                      </label>
+                      {!hosted && (
+                        <>
+                          {!chat && (
+                            <label className="field-label">
+                              Subject
+                              <select
+                                value={subjectId}
+                                onChange={(event) => setSubjectId(event.target.value)}
+                              >
+                                <option value="">No subject</option>
+                                {subjects.map((item) => (
+                                  <option value={item.id} key={item.id}>
+                                    {item.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
                           <label className="field-label">
-                            Subject
+                            Saved note
                             <select
-                              value={subjectId}
-                              onChange={(event) => setSubjectId(event.target.value)}
+                              value={noteId}
+                              onChange={(event) => {
+                                setNoteId(event.target.value);
+                                setAttachment(undefined);
+                              }}
                             >
-                              <option value="">No subject</option>
-                              {subjects.map((item) => (
+                              <option value="">No note</option>
+                              {notes.map((item) => (
                                 <option value={item.id} key={item.id}>
                                   {item.name}
                                 </option>
                               ))}
                             </select>
                           </label>
-                        )}
-                        <label className="field-label">
-                          Saved note
-                          <select
-                            value={noteId}
-                            onChange={(event) => {
-                              setNoteId(event.target.value);
-                              setAttachment(undefined);
-                            }}
-                          >
-                            <option value="">No note</option>
-                            {notes.map((item) => (
-                              <option value={item.id} key={item.id}>
-                                {item.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="chat-check">
-                          <input
-                            type="checkbox"
-                            checked={includeContext}
-                            onChange={(event) => setIncludeContext(event.target.checked)}
-                          />{' '}
-                          Include academic profile
-                        </label>
-                        <label className="chat-check">
-                          <input
-                            type="checkbox"
-                            checked={includeProgress}
-                            onChange={(event) => setIncludeProgress(event.target.checked)}
-                          />{' '}
-                          Include recent study activity
-                        </label>
-                      </>
-                    )}
-                  </details>
+                          <label className="chat-check">
+                            <input
+                              type="checkbox"
+                              checked={includeContext}
+                              onChange={(event) => setIncludeContext(event.target.checked)}
+                            />{' '}
+                            Include academic profile
+                          </label>
+                          <label className="chat-check">
+                            <input
+                              type="checkbox"
+                              checked={includeProgress}
+                              onChange={(event) => setIncludeProgress(event.target.checked)}
+                            />{' '}
+                            Include recent study activity
+                          </label>
+                        </>
+                      )}
+                    </details>
+                  )}
+                </div>
+                {busy ? (
+                  <button
+                    key="stop"
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => controller.current?.abort()}
+                  >
+                    Stop generation
+                  </button>
+                ) : (
+                  <button
+                    key="send"
+                    type="submit"
+                    className="btn btn-primary"
+                    aria-label="Send message"
+                    disabled={!enabled || chatLoading || !prompt.trim() || (hosted && !allowHosted)}
+                  >
+                    <span aria-hidden="true">↑</span> Send
+                  </button>
                 )}
               </div>
-              {busy ? (
-                <button
-                  key="stop"
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => controller.current?.abort()}
-                >
-                  Stop generation
-                </button>
-              ) : (
-                <button
-                  key="send"
-                  type="submit"
-                  className="btn btn-primary"
-                  aria-label="Send message"
-                  disabled={!enabled || chatLoading || !prompt.trim() || (hosted && !allowHosted)}
-                >
-                  <span aria-hidden="true">↑</span> Send
-                </button>
-              )}
-            </div>
-            <small className="chat-disclosure">
-              {status && enabled ? `${status.used}/${status.limit} requests today · ` : ''}Model
-              responses may be inaccurate. Live web access is unavailable.
-            </small>
-          </form>
+              <small className="chat-disclosure">
+                {status && enabled ? `${status.used}/${status.limit} requests today · ` : ''}Model
+                responses may be inaccurate. Live web access is unavailable.
+              </small>
+            </form>
+          )}
         </section>
       </div>
     </div>

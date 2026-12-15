@@ -481,7 +481,7 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
         }
         await tx.aiRequest.update({ where: { id: requestId }, data: completedUsage(output) });
       });
-      res.end(JSON.stringify({ done: true }) + '\n');
+      res.end(JSON.stringify({ done: true, source: reference ? 'reference' : 'model' }) + '\n');
     },
   );
 });

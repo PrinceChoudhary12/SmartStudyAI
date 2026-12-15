@@ -25,7 +25,18 @@ describe('conversation language, verified references, and history', () => {
         'Hinglish',
       ),
     ).toContain('Tuple immutable hota hai');
-    expect(referenceAnswer('Can you append to a list inside a tuple?', 'English')).toBeUndefined();
+    expect(referenceAnswer('Can you append to a list inside a tuple?', 'English')).toMatch(
+      /^Yes\..*mutable list/,
+    );
+    expect(
+      referenceAnswer(
+        'Hinglish mein ek example do: Python tuple ke andar list ho, toh kya list mein item append kar sakte hain?',
+        'Hinglish',
+      ),
+    ).toMatch(/^Haan\./);
+    expect(
+      referenceAnswer('Can you append to a list inside a tuple using a C extension?', 'English'),
+    ).toBeUndefined();
     expect(
       referenceAnswer('What is the boiling point of water at high altitude?', 'English'),
     ).toBeUndefined();

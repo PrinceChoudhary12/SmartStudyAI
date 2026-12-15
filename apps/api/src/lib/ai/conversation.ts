@@ -123,6 +123,26 @@ export function referenceAnswer(prompt: string, language: ReplyLanguage) {
     const answer = boilingPoint[selectedLanguage];
     if (answer) return `${answer}\n\nSource: NIST, SI Units – Temperature.`;
   }
+  const nestedListLookup = [
+    /^(?:in python,? )?can (?:you|i) append to (?:a |the )?list inside (?:a |the )?tuple$/,
+    /^(?:hinglish mein ek example do:\s*)?python tuple ke andar list ho,? toh kya list mein item append kar sakte hain$/,
+  ].some((pattern) => pattern.test(question));
+  if (nestedListLookup && (selectedLanguage === 'English' || selectedLanguage === 'Hinglish')) {
+    const summary =
+      selectedLanguage === 'Hinglish'
+        ? 'Haan. Tuple ke andar jo list hai, usmein item append kar sakte hain. Tuple ka slot ab bhi usi list ko refer karta hai. Tuple ke slot mein doosri list assign nahi kar sakte.'
+        : 'Yes. You can append an item to the mutable list inside the tuple. The tuple still refers to the same list. You cannot replace that list by assigning to the tuple slot.';
+    return [
+      summary,
+      '```python',
+      'items = ([1, 2],)',
+      'items[0].append(3)',
+      'print(items)  # ([1, 2, 3],)',
+      '```',
+      '',
+      'Source: Python documentation, Sequence Types.',
+    ].join('\n');
+  }
   const sequenceLookup = [
     /^(?:what is the difference between (?:a )?(?:list and (?:a )?tuple|tuple and (?:a )?list) in python|compare python lists and tuples)$/,
     /^python mein list aur tuple ka difference(?: hinglish mein (?:do sentences mein )?batao)?$/,

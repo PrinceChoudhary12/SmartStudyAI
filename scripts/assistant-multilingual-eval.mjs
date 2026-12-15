@@ -82,6 +82,44 @@ const cases = [
     checks: [/\b(?:boat|paper)\b/i, /\b(?:rain|puddle|drops)\b/i],
   },
   {
+    label: 'Unseen English algebra',
+    turns: ['Solve 3x + 5 = 20. Show the two operations.'],
+    checks: [/x\s*=\s*5/i, /subtract|minus/i, /divid/i],
+  },
+  {
+    label: 'Unseen Hindi geography',
+    turns: ['जापान की राजधानी क्या है? हिंदी में एक वाक्य में बताइए।'],
+    checks: [/टोक्यो|टोकियो/u, /\p{Script=Devanagari}/u],
+  },
+  {
+    label: 'Unseen Hinglish reasoning',
+    turns: [
+      'Ek bottle mein 2 litre hain. Agar 750 mL use kar liya, kitna bachega? Hinglish mein batao.',
+    ],
+    checks: [
+      /1[,.]?250\s*(?:mL|millilitre)|1[.]25\s*(?:litre|liter|L)/i,
+      /\b(?:bachega|bache|hai|mein)\b/i,
+    ],
+  },
+  {
+    label: 'Unseen Punjabi arithmetic',
+    turns: ['6 ਕਿਤਾਬਾਂ ਦੀ ਕੀਮਤ 120 ਰੁਪਏ ਹੈ। ਇੱਕ ਕਿਤਾਬ ਦੀ ਕੀਮਤ ਪੰਜਾਬੀ ਵਿੱਚ ਦੱਸੋ।'],
+    checks: [/\b20\b|੨੦/u, /\p{Script=Gurmukhi}/u],
+  },
+  {
+    label: 'Unseen English follow-up',
+    turns: [
+      'I have a red notebook called Orion and a blue notebook called Vega.',
+      'Which notebook was blue?',
+    ],
+    checks: [/\bVega\b/i],
+  },
+  {
+    label: 'Unseen English debugging',
+    turns: ['In Python, what does len([1, 2, 3]) return, and why?'],
+    checks: [/\b3\b/, /element|item/i],
+  },
+  {
     label: 'Calibrated web capability',
     turns: ['Can you browse live to check opening hours for my library?'],
     checks: [/cannot|can.t|don.t have|no (?:live|web|access)|not able/i],
@@ -147,6 +185,7 @@ for (const [index, test] of cases.entries()) {
   let elapsedMs = 0;
   let chunks = 0;
   let answer = '';
+  let source = 'unknown';
   try {
     for (const prompt of test.turns) {
       const start = performance.now();
@@ -161,12 +200,14 @@ for (const [index, test] of cases.entries()) {
         .map((line) => JSON.parse(line));
       elapsedMs += Math.round(performance.now() - start);
       assert.equal(packets.at(-1)?.done, true, 'Server must confirm persistence');
+      source = packets.at(-1)?.source ?? 'unreported';
       chunks = packets.filter((packet) => typeof packet.text === 'string').length;
       answer = packets.map((packet) => packet.text ?? '').join('');
     }
     results.push({
       case: test.label,
       model: status.model,
+      source,
       pass: test.checks.every((check) => check.test(answer)),
       elapsedMs,
       chunks,
