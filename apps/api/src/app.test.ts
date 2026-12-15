@@ -2039,6 +2039,48 @@ describe('V10 operations', () => {
 });
 
 describe('self-service private account data', () => {
+  it('exports an empty account with ISO dates and no credentials', async () => {
+    const password = 'empty-export-fixture-password';
+    const passwordHash = await hashPassword(password);
+    const createdAt = new Date('2025-02-03T04:05:06.789Z');
+    const user = await prisma.user.create({
+      data: {
+        email: `${randomUUID()}@privacy.example.test`,
+        name: 'Empty export fixture',
+        passwordHash,
+        createdAt,
+      },
+    });
+    const token = createAuthToken({ userId: user.id, email: user.email });
+    try {
+      const response = await request(app)
+        .post('/api/privacy/export')
+        .set('Cookie', `${env.AUTH_COOKIE_NAME}=${token}`)
+        .send({ password });
+      expect(response.status).toBe(200);
+      expect(response.headers['content-disposition']).toContain('smartstudy-private-data.json');
+      const { account, exportedAt, scope, ...collections } = response.body.data;
+      expect(account).toEqual({
+        name: user.name,
+        email: user.email,
+        createdAt: createdAt.toISOString(),
+        educationProfile: null,
+      });
+      expect(new Date(exportedAt).toISOString()).toBe(exportedAt);
+      expect(scope).toBe('private-study-account');
+      expect(collections).toMatchObject({ notes: [], subjects: [], aiUsage: [] });
+      expect(Object.values(collections).every((rows) => Array.isArray(rows) && !rows.length)).toBe(
+        true,
+      );
+      for (const credential of [password, passwordHash, token]) {
+        expect(response.text).not.toContain(credential);
+      }
+      expect(response.text).not.toMatch(/"(?:passwordHash|accessToken|refreshToken|apiKey)"\s*:/i);
+    } finally {
+      await prisma.user.delete({ where: { id: user.id } });
+    }
+  });
+
   it('reauthenticates export and deletion, preserves other accounts and protects operators', async () => {
     const password = 'test-fixture-password';
     const passwordHash = await hashPassword(password);
@@ -2059,7 +2101,12 @@ describe('self-service private account data', () => {
     await prisma.operatorAccount.create({ data: { userId: other.id, administrator: true } });
     await prisma.note.createMany({
       data: [
-        { userId: owner.id, title: 'Mine', content: 'My note' },
+        {
+          userId: owner.id,
+          title: 'मेरे नोट्स • ਮੇਰੇ ਨੋਟ 📝',
+          content: 'प्रकाश संश्लेषण • ਪ੍ਰਕਾਸ਼ ਸੰਸ਼ਲੇਸ਼ਣ',
+          createdAt: new Date('2025-03-04T05:06:07.890Z'),
+        },
         { userId: other.id, title: 'Other', content: 'Other note' },
       ],
     });
@@ -2071,7 +2118,17 @@ describe('self-service private account data', () => {
     const exported = await post('export', owner, { password });
     expect(exported.status).toBe(200);
     expect(exported.headers['cache-control']).toBe('no-store');
-    expect(exported.body.data.notes).toEqual([expect.objectContaining({ title: 'Mine' })]);
+    expect(exported.body.data.notes).toEqual([
+      expect.objectContaining({
+        title: 'मेरे नोट्स • ਮੇਰੇ ਨੋਟ 📝',
+        content: 'प्रकाश संश्लेषण • ਪ੍ਰਕਾਸ਼ ਸੰਸ਼ਲੇਸ਼ਣ',
+        createdAt: '2025-03-04T05:06:07.890Z',
+      }),
+    ]);
+    expect(exported.text).not.toContain('Other note');
+    expect(exported.text).not.toContain(other.email);
+    expect(exported.text).not.toContain(passwordHash);
+    expect(exported.text).not.toContain(cookie(owner).split('=')[1]);
     expect(exported.body.data.account).not.toHaveProperty('passwordHash');
     expect((await post('delete', owner, { password, confirmation: 'wrong' })).status).toBe(400);
     expect(
