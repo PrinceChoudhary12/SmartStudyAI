@@ -271,3 +271,10 @@
     max-height: 43dvh;
   }
 }
+
+.chat-equation-display {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  padding-block: 0.5rem;
+}

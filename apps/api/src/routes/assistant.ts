@@ -13,6 +13,13 @@ import {
 } from '../lib/ai/provider.js';
 import { AiRequestError, completedUsage, failRequest, reserveRequest } from '../lib/ai/requests.js';
 import { draftShape, kinds, scheduleDraft, validateDraft } from '../lib/ai/drafts.js';
+import {
+  boundedHistory,
+  languageInstruction,
+  referenceAnswer,
+  replyLanguages,
+  resolveReplyLanguage,
+} from '../lib/ai/conversation.js';
 import { lockProgress } from '../lib/progress.js';
 
 export const assistantRouter = Router();
@@ -43,6 +50,7 @@ const settings = {
   requestKey: z.uuid(),
   prompt: z.string().trim().min(1).max(2400),
   allowHosted: z.boolean().default(false),
+  hostedTarget: z.string().max(200).optional(),
   includeContext: z.boolean().default(false),
   includeProgress: z.boolean().default(false),
   noteId: id.optional(),
@@ -59,7 +67,7 @@ const settings = {
     )
     .optional(),
   style: z.enum(['concise', 'guided', 'detailed']).default('guided'),
-  language: z.enum(['auto', 'English', 'Hindi', 'Hinglish', 'Spanish', 'French']).default('auto'),
+  language: z.enum(replyLanguages).default('auto'),
 };
 const askInput = z
   .object({
@@ -98,8 +106,17 @@ function conversationOwned(userId: string, conversationId: string) {
   });
 }
 
+function hostedTarget(provider: Provider) {
+  return `${provider.destination} · ${provider.model}`;
+}
+
+function hostedEligible(userId: string) {
+  return aiConfig.AI_HOSTED_ACCOUNT_IDS.includes(userId);
+}
+
 assistantRouter.get('/assistant/status', async (req, res) => {
   const provider = getAiProvider();
+  const eligible = provider?.mode !== 'compatible' || hostedEligible(req.user!.id);
   const now = new Date();
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const usage = await prisma.aiRequest.aggregate({
@@ -109,7 +126,10 @@ assistantRouter.get('/assistant/status', async (req, res) => {
   });
   return ok(res, {
     provider: provider?.mode ?? 'disabled',
-    model: provider?.model ?? null,
+    model: eligible ? (provider?.model ?? null) : null,
+    eligible,
+    hostedTarget: eligible && provider?.mode === 'compatible' ? hostedTarget(provider) : null,
+    health: provider ? ((await provider.probe?.()) ?? 'unknown') : 'disabled',
     used: usage._count._all,
     limit: aiConfig.AI_DAILY_LIMIT,
     ...usage._sum,
@@ -317,7 +337,7 @@ async function callProvider(
         ? error.message
         : connection.signal.aborted
           ? 'Generation timed out. Try a shorter request.'
-          : 'The model could not finish this request. Try again.';
+          : 'The assistant could not complete this request. Try again shortly.';
     if (res.headersSent) res.end(JSON.stringify({ error: message }) + '\n');
     else
       fail(
@@ -342,7 +362,12 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
   if (!conversation) return fail(res, 404, 'Conversation not found.');
   const provider = getAiProvider();
   if (!provider) return fail(res, 503, 'The AI provider is disabled.');
-  if (provider.mode === 'compatible' && !input.data.allowHosted)
+  if (provider.mode === 'compatible' && !hostedEligible(userId))
+    return fail(res, 403, 'Hosted AI is limited to approved evaluation accounts.');
+  if (
+    provider.mode === 'compatible' &&
+    (!input.data.allowHosted || input.data.hostedTarget !== hostedTarget(provider))
+  )
     return fail(res, 403, 'Allow hosted processing before sending a message.');
   if (
     provider.mode === 'compatible' &&
@@ -372,21 +397,19 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
   if (replace && (last?.id !== replace || last.role !== 'assistant' || history[1]?.role !== 'user'))
     return fail(res, 409, 'Only the latest completed reply can be replaced. Reload this chat.');
   const conversationHistory = replace ? history.slice(2) : history;
-  const requestedLanguage =
-    input.data.language === 'auto' && /\bhinglish\b/i.test(input.data.prompt)
-      ? 'Hinglish (Hindi in Latin script mixed with English)'
-      : input.data.language;
-  const language = requestedLanguage === 'auto' ? '' : ` Respond in ${requestedLanguage}.`;
+  const requestedLanguage = resolveReplyLanguage(input.data.prompt, input.data.language);
+  const reference =
+    provider.mode === 'ollama' && input.data.mode === 'chat'
+      ? referenceAnswer(input.data.prompt, requestedLanguage)
+      : undefined;
   const mode =
     input.data.mode === 'chat' ? '' : ` Prefer a study-oriented ${input.data.mode} response.`;
   const messages: Message[] = [
     {
       role: 'system',
-      content: `${tutor}${language}${mode}${input.data.style === 'guided' ? '' : ` Prefer a ${input.data.style} response.`}`,
+      content: `${tutor} ${languageInstruction(requestedLanguage)}${mode}${input.data.style === 'guided' ? '' : ` Prefer a ${input.data.style} response.`}`,
     },
-    ...conversationHistory
-      .reverse()
-      .map(({ role, text }) => ({ role, content: text.slice(0, 650) })),
+    ...boundedHistory(conversationHistory),
     { role: 'user', content: JSON.stringify({ prompt: input.data.prompt, reference: context }) },
   ];
   return callProvider(
@@ -410,7 +433,9 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
           });
         res.write(JSON.stringify({ text }) + '\n');
       };
-      const output = await current.generate({ messages, signal, onText });
+      const output = reference
+        ? { text: reference }
+        : await current.generate({ messages, signal, onText });
       if (!res.headersSent) onText(output.text);
       report(output);
       signal.throwIfAborted();
@@ -500,7 +525,12 @@ assistantRouter.post('/assistant/drafts', async (req, res) => {
     (preferred <= now || preferred.getTime() > now.getTime() + 82 * 86_400_000)
   )
     return fail(res, 400, 'Choose a first session in the next 82 days (UTC).');
-  if (provider.mode === 'compatible' && !options.allowHosted)
+  if (provider.mode === 'compatible' && !hostedEligible(userId))
+    return fail(res, 403, 'Hosted AI is limited to approved evaluation accounts.');
+  if (
+    provider.mode === 'compatible' &&
+    (!options.allowHosted || options.hostedTarget !== hostedTarget(provider))
+  )
     return fail(res, 403, 'Allow hosted processing before generating a draft.');
   if (
     provider.mode === 'compatible' &&

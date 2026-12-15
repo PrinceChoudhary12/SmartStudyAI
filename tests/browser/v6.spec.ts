@@ -263,7 +263,7 @@ test('signed-in routes fit seven widths in both themes', async ({ page }) => {
       await page.goto(route);
       await expect(page.locator('.app-shell')).toHaveClass(new RegExp(theme));
       const axe = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
         .analyze();
       expect
         .soft(
@@ -548,7 +548,7 @@ test('assistant drawer, stopped stream and Markdown remain safe on mobile', asyn
   await expect(text).toHaveValue('Check safe Markdown');
   await page.unrouteAll({ behavior: 'wait' });
   const markdown =
-    '<custom-element>Literal markup</custom-element>\n- First\n- Second\n```python\nreturn 1\n```';
+    '<custom-element>Literal markup</custom-element>\n- First\n- Second\n```python\nreturn 1\n```\n\\[\\frac{1}{2}\\]';
   await page.route(/\/assistant\/conversations\/[^/?]+\?page=1$/, (route) =>
     route.fulfill({
       json: {
@@ -584,6 +584,7 @@ test('assistant drawer, stopped stream and Markdown remain safe on mobile', asyn
   await expect(reply.locator('custom-element')).toHaveCount(0);
   await expect(reply.getByRole('listitem')).toHaveCount(2);
   await expect(reply.getByRole('button', { name: 'Copy code' })).toBeVisible();
+  await expect(reply.locator('math mfrac')).toHaveCount(1);
   for (const color of ['dark', 'light']) {
     await page.getByRole('button', { name: `Switch to ${color} theme` }).click();
     const audit = await new AxeBuilder({ page })

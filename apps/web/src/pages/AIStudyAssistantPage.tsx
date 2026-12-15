@@ -1,5 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+
+const ChatEquation = lazy(() => import('../components/ui/ChatEquation'));
+
+function Equation({ tex, display }: { tex: string; display?: boolean }) {
+  return (
+    <Suspense fallback={<code>{tex}</code>}>
+      <ChatEquation tex={tex} display={display} />
+    </Suspense>
+  );
+}
 
 const base = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 type Kind = 'quiz' | 'flashcards' | 'plan';
@@ -19,6 +29,9 @@ type Draft = {
 type Status = {
   provider: 'disabled' | 'ollama' | 'test' | 'compatible';
   model: string | null;
+  eligible: boolean;
+  health: 'ready' | 'unavailable' | 'unknown' | 'disabled';
+  hostedTarget: string | null;
   used: number;
   limit: number;
   inputTokens: number | null;
@@ -49,12 +62,14 @@ function Inline({ text }: { text: string }) {
   return (
     <>
       {text
-        .split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
+        .split(/(\*\*[^*]+\*\*|`[^`]+`|\\\([^\n]{1,1000}?\\\))/g)
         .map((part, index) =>
           part.startsWith('**') && part.endsWith('**') ? (
             <strong key={index}>{part.slice(2, -2)}</strong>
           ) : part.startsWith('`') && part.endsWith('`') ? (
             <code key={index}>{part.slice(1, -1)}</code>
+          ) : part.startsWith('\\(') && part.endsWith('\\)') ? (
+            <Equation key={index} tex={part.slice(2, -2)} />
           ) : (
             part
           ),
@@ -115,10 +130,15 @@ function Markdown({ text }: { text: string }) {
   return (
     <div className="ai-markdown">
       {text
-        .split(/(```[^\n]*\n[\s\S]*?(?:```|$))/g)
+        .split(/(```[^\n]*\n[\s\S]*?(?:```|$)|\$\$[\s\S]{1,1000}?\$\$|\\\[[\s\S]{1,1000}?\\\])/g)
         .filter(Boolean)
         .map((block, index) => {
           if (block.startsWith('```')) return <CodeBlock key={index} source={block} />;
+          if (
+            (block.startsWith('$$') && block.endsWith('$$')) ||
+            (block.startsWith('\\[') && block.endsWith('\\]'))
+          )
+            return <Equation key={index} tex={block.slice(2, -2)} display />;
           const lines = block.split('\n').filter(Boolean);
           if (lines.length > 2 && lines[0].startsWith('|') && /^\|[ :|-]+\|$/.test(lines[1])) {
             const cells = (line: string) =>
@@ -464,6 +484,17 @@ const historyGroups = [
   'Older',
 ] as const;
 
+function conversationTitle(question: string) {
+  const text = question
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please\s+)?(?:can you|could you|would you)\s+/i, '');
+  const chars = Array.from(text);
+  if (chars.length <= 76) return text;
+  const prefix = chars.slice(0, 76).join('');
+  const lastSpace = prefix.lastIndexOf(' ');
+  return `${lastSpace >= 45 ? prefix.slice(0, lastSpace) : prefix}…`;
+}
+
 function historyGroup(date: string) {
   const updated = new Date(date);
   const now = new Date();
@@ -507,7 +538,8 @@ export function AIStudyAssistantPage() {
   const [notes, setNotes] = useState<Choice[]>([]);
   const [subjectId, setSubjectId] = useState(params.get('subject') ?? '');
   const [noteId, setNoteId] = useState('');
-  const [allowHosted, setAllowHosted] = useState(false);
+  const [allowedHostedTarget, setAllowedHostedTarget] = useState<string>();
+  const [language, setLanguage] = useState('auto');
   const [includeContext, setIncludeContext] = useState(false);
   const [includeProgress, setIncludeProgress] = useState(false);
   const [attachment, setAttachment] = useState<{ name: string; text: string }>();
@@ -526,7 +558,8 @@ export function AIStudyAssistantPage() {
   const transcript = useRef<HTMLDivElement>(null);
   const historyToggle = useRef<HTMLButtonElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const enabled = Boolean(status && status.provider !== 'disabled');
+  const enabled = Boolean(status?.eligible && status.provider !== 'disabled');
+  const allowHosted = Boolean(status?.hostedTarget && allowedHostedTarget === status.hostedTarget);
   const hosted = status?.provider === 'compatible';
   const finalReply = messages.at(-1);
   const finalQuestion = messages.at(-2);
@@ -681,14 +714,14 @@ export function AIStudyAssistantPage() {
     setSending(question);
     const kind = replaceReplyId ? undefined : (draftKind ?? suggestedDraft(question));
     const context = hosted
-      ? { allowHosted }
+      ? { allowHosted, hostedTarget: allowedHostedTarget }
       : {
           includeContext,
           includeProgress,
           noteId: noteId || undefined,
           material: attachment?.text,
         };
-    const options = { requestKey: crypto.randomUUID(), prompt: question, ...context };
+    const options = { requestKey: crypto.randomUUID(), prompt: question, language, ...context };
     let conversation = chat;
     let streamed = false;
     try {
@@ -726,7 +759,7 @@ export function AIStudyAssistantPage() {
           conversation = await request<Chat>(
             '/assistant/conversations',
             json('POST', {
-              title: question.replace(/\s+/g, ' ').slice(0, 80),
+              title: conversationTitle(question),
               subjectId: hosted ? null : subjectId || null,
             }),
           );
@@ -1127,6 +1160,16 @@ export function AIStudyAssistantPage() {
               {error}
             </p>
           )}
+          {status && !status.eligible && (
+            <p className="chat-unavailable">
+              Hosted AI is limited to approved evaluation accounts.
+            </p>
+          )}
+          {status?.health === 'unavailable' && (
+            <p className="chat-unavailable">
+              The model is currently unavailable. You can retry or open saved chats.
+            </p>
+          )}
           {status?.provider === 'disabled' && (
             <p className="chat-unavailable">
               The AI provider is disabled. Conversation history and saved drafts remain available.
@@ -1141,8 +1184,8 @@ export function AIStudyAssistantPage() {
           >
             {hosted && (
               <p className="chat-disclosure">
-                Messages and recent chat context are sent to hosted inference and moderation. Keep
-                personal data out of messages.
+                Messages and recent chat context are sent to {status?.hostedTarget}. Keep personal
+                data out of messages.
               </p>
             )}
             {hosted && (
@@ -1150,7 +1193,11 @@ export function AIStudyAssistantPage() {
                 <input
                   type="checkbox"
                   checked={allowHosted}
-                  onChange={(event) => setAllowHosted(event.target.checked)}
+                  onChange={(event) =>
+                    setAllowedHostedTarget(
+                      event.target.checked ? (status?.hostedTarget ?? undefined) : undefined,
+                    )
+                  }
                 />{' '}
                 Allow hosted processing for this session
               </label>
@@ -1248,6 +1295,20 @@ export function AIStudyAssistantPage() {
                     }}
                   >
                     <summary>Tools and context</summary>
+                    <label className="field-label">
+                      Response language
+                      <select
+                        value={language}
+                        onChange={(event) => setLanguage(event.target.value)}
+                      >
+                        <option value="auto">Automatic</option>
+                        {['English', 'Hindi', 'Hinglish', 'Punjabi', 'Spanish', 'French'].map(
+                          (option) => (
+                            <option key={option}>{option}</option>
+                          ),
+                        )}
+                      </select>
+                    </label>
                     <label className="field-label">
                       Draft type
                       <select

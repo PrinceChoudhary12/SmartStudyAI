@@ -1445,6 +1445,57 @@ describe('V8 assistant', () => {
     expect(await prisma.progressEvent.count({ where: { userId: owner.id } })).toBe(0);
   });
 
+  it('requires an approved account and matching hosted destination before sending any data', async () => {
+    const destination = 'Groq inference and OpenAI moderation';
+    const generate = vi.fn();
+    vi.spyOn(assistantProviders, 'getAiProvider').mockReturnValue({
+      mode: 'compatible',
+      model: 'approved-evaluation-model',
+      destination,
+      generate,
+    });
+    const account = await user();
+    const chat = (
+      await request(app)
+        .post('/api/assistant/conversations')
+        .set('Cookie', account.cookie)
+        .send({ title: 'Consent fixture' })
+    ).body.data;
+    const send = (extra: object) =>
+      request(app)
+        .post(`/api/assistant/conversations/${chat.id}/messages`)
+        .set('Cookie', account.cookie)
+        .send({ requestKey: randomUUID(), prompt: 'Explain fractions', ...extra });
+    const original = assistantProviders.aiConfig.AI_HOSTED_ACCOUNT_IDS;
+    try {
+      assistantProviders.aiConfig.AI_HOSTED_ACCOUNT_IDS = [];
+      expect(
+        (
+          await send({
+            allowHosted: true,
+            hostedTarget: `${destination} · approved-evaluation-model`,
+          })
+        ).status,
+      ).toBe(403);
+      assistantProviders.aiConfig.AI_HOSTED_ACCOUNT_IDS = [account.id];
+      expect((await send({ allowHosted: true, hostedTarget: 'previous provider' })).status).toBe(
+        403,
+      );
+      expect(
+        (
+          await send({
+            allowHosted: true,
+            hostedTarget: `${destination} · approved-evaluation-model`,
+            includeContext: true,
+          })
+        ).status,
+      ).toBe(422);
+      expect(generate).not.toHaveBeenCalled();
+    } finally {
+      assistantProviders.aiConfig.AI_HOSTED_ACCOUNT_IDS = original;
+    }
+  });
+
   it('reports disabled, provider failure, and daily limit without saving failed turns', async () => {
     const owner = await user();
     const provider = vi.spyOn(assistantProviders, 'getAiProvider').mockReturnValue(null);

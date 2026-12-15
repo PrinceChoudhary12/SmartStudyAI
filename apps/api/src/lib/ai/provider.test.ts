@@ -48,6 +48,23 @@ describe('assistant provider', () => {
     ).rejects.toThrow();
   });
 
+  it('retries one pre-stream local 503 and caches model probes', async () => {
+    const client = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+      .mockResolvedValueOnce(new Response('{"message":{"content":"Ready"},"done":true}\n'))
+      .mockResolvedValueOnce(Response.json({ models: [{ name: 'qwen2.5:7b' }] }));
+    const local = ollamaProvider('qwen2.5:7b', client);
+    await expect(local.generate({ messages, signal: signal() })).resolves.toMatchObject({
+      text: 'Ready',
+    });
+    await expect(Promise.all([local.probe?.(), local.probe?.()])).resolves.toEqual([
+      'ready',
+      'ready',
+    ]);
+    expect(client).toHaveBeenCalledTimes(3);
+  });
+
   it('forwards cancellation and timeout to the provider', async () => {
     const client = vi.fn<typeof fetch>().mockImplementation(async (_, options) => {
       expect(options?.signal?.aborted).toBe(true);
@@ -155,6 +172,7 @@ describe('hosted assistant safety', () => {
       AI_COMPATIBLE_MODEL: config.model,
       AI_COMPATIBLE_KEY: config.key,
       AI_MODERATION_KEY: config.moderationKey,
+      AI_HOSTED_ACCOUNT_IDS: 'fixture-adult-account',
     };
     expect(() => loadAiConfig(env)).toThrow();
     expect(() =>
