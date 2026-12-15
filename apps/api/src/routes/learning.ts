@@ -2,11 +2,15 @@ import type { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { lockProgress, recordProgress } from '../lib/progress.js';
-import { requireAuth } from '../middleware/auth.js';
+import { lockProgress, progressTransactionOptions, recordProgress } from '../lib/progress.js';
+import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 
 const learningRouter = Router();
-learningRouter.use(requireAuth);
+learningRouter.use(
+  ['/quizzes', '/quiz-questions', '/quiz-attempts', '/flashcard-decks', '/flashcards'],
+  requireAuth,
+  requireOnboarded,
+);
 
 const listFilters = z.object({
   subject: z.string().trim().max(128).optional(),
@@ -703,7 +707,7 @@ learningRouter.post('/quizzes/:quizId/attempts', async (req, res) => {
       });
     }
     return attempt;
-  });
+  }, progressTransactionOptions);
 
   return res.status(201).json({
     success: true,
@@ -1189,7 +1193,7 @@ learningRouter.post('/flashcards/:id/review', async (req, res) => {
       });
     }
     return progress;
-  });
+  }, progressTransactionOptions);
 
   return res.status(200).json({
     success: true,

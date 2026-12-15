@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import {
   BrowserRouter,
   Link,
@@ -8,6 +8,7 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom';
+import { OnboardingLayout } from '../components/layout/OnboardingLayout';
 import { AppShell } from '../components/layout/AppShell';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { LoginPage } from '../pages/LoginPage';
@@ -22,6 +23,7 @@ import { MoodPage } from '../pages/MoodPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { StudyPage } from '../pages/StudyPage';
 import { OnboardingPage } from '../pages/OnboardingPage';
+import { clearOnboardingDraft } from '../lib/onboardingDraft';
 import { AchievementsPage, GoalsPage, ProgressPage } from '../pages/ProgressPages';
 import { ProfilePage } from '../pages/ProfilePage';
 import { CommunityPage } from '../pages/community/CommunityPage';
@@ -40,7 +42,7 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000
 export type NavItem = {
   id: string;
   label: string;
-  description: string;
+
   path: string;
   group: 'Learn' | 'Organize' | 'Practice' | 'Progress' | 'Community' | 'Account';
 };
@@ -58,105 +60,105 @@ const navItems: NavItem[] = [
   {
     id: 'dashboard',
     label: 'Dashboard',
-    description: 'Your study overview',
+
     path: '/',
     group: 'Learn',
   },
   {
     id: 'subjects',
     label: 'Subjects',
-    description: 'Course structure and focus areas',
+
     path: '/subjects',
     group: 'Learn',
   },
   {
     id: 'study',
     label: 'Study Timer',
-    description: 'Pomodoro and focus sessions',
+
     path: '/study',
     group: 'Learn',
   },
   {
     id: 'assistant',
     label: 'Study Assistant',
-    description: 'Contextual study help',
+
     path: '/assistant',
     group: 'Learn',
   },
   {
     id: 'planner',
     label: 'Study Planner',
-    description: 'Organize sessions and timelines',
+
     path: '/planner',
     group: 'Organize',
   },
   {
     id: 'mood',
     label: 'Mood',
-    description: 'Check-ins and motivation',
+
     path: '/mood',
     group: 'Organize',
   },
   {
     id: 'quizzes',
     label: 'Quizzes',
-    description: 'Practice and assessments',
+
     path: '/quizzes',
     group: 'Practice',
   },
   {
     id: 'flashcards',
     label: 'Flashcards',
-    description: 'Spaced repetition review',
+
     path: '/flashcards',
     group: 'Practice',
   },
   {
     id: 'brain-gym',
     label: 'Brain Gym',
-    description: 'Warm-up exercises and focus drills',
+
     path: '/brain-gym',
     group: 'Practice',
   },
   {
     id: 'progress',
     label: 'Progress',
-    description: 'Study and practice analytics',
+
     path: '/progress',
     group: 'Progress',
   },
   {
     id: 'achievements',
     label: 'Achievements',
-    description: 'Milestones and badges',
+
     path: '/achievements',
     group: 'Progress',
   },
   {
     id: 'goals',
     label: 'Study goals',
-    description: 'Daily and weekly targets',
+
     path: '/goals',
     group: 'Progress',
   },
   {
     id: 'community',
     label: 'Community',
-    description: 'Friends, groups and study challenges',
+
     path: '/community',
     group: 'Community',
   },
   {
     id: 'profile',
     label: 'Profile',
-    description: 'Course and personal details',
+
     path: '/profile',
     group: 'Account',
   },
   {
     id: 'settings',
     label: 'Settings',
-    description: 'Display and UI preferences',
+
     path: '/settings',
     group: 'Account',
   },
@@ -166,9 +168,7 @@ function NotFoundPage() {
   return (
     <div className="page-stack">
       <h2>Page not found</h2>
-      <p className="page-description">
-        The page you requested is not part of the current SmartStudy AI v2.0.0 UI foundation.
-      </p>
+      <p className="page-description">Check the address or return to your dashboard.</p>
       <Link to="/" className="btn btn-primary">
         Return to dashboard
       </Link>
@@ -176,20 +176,23 @@ function NotFoundPage() {
   );
 }
 
+type Theme = 'light' | 'dark';
+
 function ProtectedLayout({
   user,
   onLogout,
   onProfileUpdated,
+  theme,
+  updateTheme,
 }: {
   user: AuthUser;
   onLogout: () => void;
   onProfileUpdated: () => Promise<void>;
+  theme: Theme;
+  updateTheme: (theme: Theme) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
-    window.localStorage.getItem('smartstudy-theme') === 'dark' ? 'dark' : 'light',
-  );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [administrator, setAdministrator] = useState(false);
   useEffect(() => {
@@ -209,7 +212,6 @@ function ProtectedLayout({
         {
           id: 'admin',
           label: 'Administration',
-          description: 'Operational controls',
           path: '/admin',
           group: 'Account',
         },
@@ -217,30 +219,20 @@ function ProtectedLayout({
     : navItems;
   const [communityRevision, setCommunityRevision] = useState(0);
 
-  const currentPage = useMemo(() => {
-    const normalizedPath = location.pathname === '/' ? '/' : location.pathname.replace(/\/$/, '');
-    return (
-      navItems.find(
-        (item) =>
-          item.path === normalizedPath ||
-          (item.id === 'community' && normalizedPath.startsWith('/community/')),
-      ) ?? navItems[0]
-    );
-  }, [location.pathname]);
-
-  const updateTheme = (nextTheme: 'light' | 'dark') => {
-    window.localStorage.setItem('smartstudy-theme', nextTheme);
-    setTheme(nextTheme);
-  };
-
-  if (!user.onboardingComplete && location.pathname !== '/setup') {
-    return <Navigate to="/setup" replace />;
-  }
+  const normalizedPath = location.pathname.replace(/\/$/, '') || '/';
+  const currentPage = availableNav.find(
+    (item) =>
+      item.path === normalizedPath ||
+      (item.id === 'community' && normalizedPath.startsWith('/community/')) ||
+      (item.id === 'profile' && normalizedPath === '/profile/academic'),
+  );
+  const pageLabel =
+    currentPage?.label ?? (normalizedPath === '/profile/academic' ? 'Profile' : 'Workspace');
 
   return (
     <AppShell
       navItems={availableNav}
-      activePage={currentPage.id}
+      activePage={currentPage?.id}
       onNavigate={(itemId) => {
         const selectedItem = availableNav.find((item) => item.id === itemId);
         if (selectedItem) {
@@ -248,21 +240,19 @@ function ProtectedLayout({
         }
         setMobileOpen(false);
       }}
-      currentPage={currentPage}
+      pageLabel={pageLabel}
       theme={theme}
       onToggleTheme={() => updateTheme(theme === 'light' ? 'dark' : 'light')}
       onLogout={onLogout}
       mobileOpen={mobileOpen}
       onMobileOpenChange={setMobileOpen}
       userName={user.name}
-      headerAction={
-        user.onboardingComplete ? <NotificationBell revision={communityRevision} /> : null
-      }
+      headerAction={<NotificationBell revision={communityRevision} />}
     >
       <Routes>
         <Route
-          path="/setup"
-          element={<OnboardingPage onLogout={onLogout} onComplete={onProfileUpdated} />}
+          path="/profile/academic"
+          element={<OnboardingPage editing userId={user.id} onComplete={onProfileUpdated} />}
         />
         <Route
           path="/"
@@ -334,35 +324,48 @@ function AppRoutes() {
   const navigate = useNavigate();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [authUnavailable, setAuthUnavailable] = useState(false);
 
-  const fetchCurrentUser = async () => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/auth/me`, {
-        credentials: 'include',
-      });
+  const [theme, setTheme] = useState<Theme>(() =>
+    window.localStorage.getItem('smartstudy-theme') === 'dark' ? 'dark' : 'light',
+  );
 
-      if (!response.ok) {
-        setUser(null);
-        return;
-      }
-
-      const payload = (await response.json()) as {
-        success?: boolean;
-        data?: AuthUser;
-      };
-
-      setUser(payload.success && payload.data ? payload.data : null);
-      return payload.success && payload.data ? payload.data : null;
-    } catch {
-      setUser(null);
-    } finally {
-      setAuthLoading(false);
-    }
+  const updateTheme = (nextTheme: Theme) => {
+    window.localStorage.setItem('smartstudy-theme', nextTheme);
+    setTheme(nextTheme);
   };
 
-  useEffect(() => {
-    void fetchCurrentUser();
+  const fetchCurrentUser = useCallback(async () => {
+    const response = await fetch(`${API_BASE_URL}/auth/me`, { credentials: 'include' });
+    if (response.status === 401) {
+      setUser(null);
+      return null;
+    }
+    if (!response.ok) throw new Error('Your session could not be verified. Try again.');
+    const payload = (await response.json()) as { success?: boolean; data?: AuthUser };
+    if (!payload.success || !payload.data) throw new Error('Your session could not be verified.');
+    setUser(payload.data);
+    return payload.data;
   }, []);
+
+  const confirmAcademicProfile = async () => {
+    const confirmed = await fetchCurrentUser();
+    if (!confirmed?.onboardingComplete)
+      throw new Error('Setup could not be confirmed. Try finishing setup again.');
+  };
+
+  const checkInitialSession = useCallback(
+    () =>
+      fetchCurrentUser()
+        .then(() => setAuthUnavailable(false))
+        .catch(() => setAuthUnavailable(true))
+        .finally(() => setAuthLoading(false)),
+    [fetchCurrentUser],
+  );
+
+  useEffect(() => {
+    void checkInitialSession();
+  }, [checkInitialSession]);
 
   const handleLogout = async () => {
     try {
@@ -373,26 +376,40 @@ function AppRoutes() {
     } catch {
       // ignore logout errors so the UI still clears the local session state
     } finally {
+      if (user && !user.onboardingComplete) clearOnboardingDraft(user.id);
       setUser(null);
-      navigate('/login');
+      navigate('/login', { replace: true });
     }
   };
 
   if (authLoading) {
     return (
-      <AppShell
-        navItems={navItems}
-        activePage="dashboard"
-        currentPage={navItems[0]}
-        onNavigate={() => undefined}
-        theme="light"
-        onToggleTheme={() => undefined}
-        mobileOpen={false}
-        onMobileOpenChange={() => undefined}
-        userName="Student"
-      >
-        <LoadingState label="Checking authentication..." />
-      </AppShell>
+      <main className="guest-surface startup-state">
+        <LoadingState label="Opening SmartStudy AI…" />
+      </main>
+    );
+  }
+
+  if (authUnavailable) {
+    return (
+      <main className="guest-surface startup-state">
+        <div className="state-panel error">
+          <div role="alert">
+            <h1>Session temporarily unavailable</h1>
+            <p>Try again to reconnect to your workspace.</p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setAuthLoading(true);
+              void checkInitialSession();
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      </main>
     );
   }
 
@@ -431,18 +448,36 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/setup"
+        element={
+          !user ? (
+            <Navigate to="/login" replace />
+          ) : user.onboardingComplete ? (
+            <Navigate to="/" replace />
+          ) : (
+            <OnboardingLayout
+              theme={theme}
+              onToggleTheme={() => updateTheme(theme === 'light' ? 'dark' : 'light')}
+              onLogout={handleLogout}
+            >
+              <OnboardingPage key={user.id} userId={user.id} onComplete={confirmAcademicProfile} />
+            </OnboardingLayout>
+          )
+        }
+      />
+      <Route
         path="/*"
         element={
-          user ? (
+          user?.onboardingComplete ? (
             <ProtectedLayout
               user={user}
               onLogout={handleLogout}
-              onProfileUpdated={async () => {
-                await fetchCurrentUser();
-              }}
+              onProfileUpdated={confirmAcademicProfile}
+              theme={theme}
+              updateTheme={updateTheme}
             />
           ) : (
-            <Navigate to="/login" replace />
+            <Navigate to={user ? '/setup' : '/login'} replace />
           )
         }
       />

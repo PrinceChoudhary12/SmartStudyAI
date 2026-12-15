@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { prisma } from '../lib/prisma.js';
-import { lockProgress, recordProgress } from '../lib/progress.js';
-import { requireAuth } from '../middleware/auth.js';
+import { prisma, retryWriteConflict } from '../lib/prisma.js';
+import { lockProgress, progressTransactionOptions, recordProgress } from '../lib/progress.js';
+import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 
 const plannerRouter = Router();
-plannerRouter.use(requireAuth);
+plannerRouter.use('/planner', requireAuth, requireOnboarded);
 
 const taskSchema = z.object({
   title: z.string().trim().min(2).max(150),
@@ -97,10 +97,6 @@ plannerRouter.patch('/planner/tasks/:id', async (req, res) => {
     return res.status(400).json({ success: false, message: 'Please provide valid task updates.' });
   }
 
-  const existing = await prisma.plannerTask.findFirst({
-    where: { id: req.params.id, userId: req.user!.id },
-  });
-  if (!existing) return res.status(404).json({ success: false, message: 'Task not found.' });
   if (
     parsed.data.subjectId !== undefined &&
     !(await ensureOwnsSubject(req.user!.id, parsed.data.subjectId))
@@ -110,32 +106,34 @@ plannerRouter.patch('/planner/tasks/:id', async (req, res) => {
 
   const { completed, dueAt, ...fields } = parsed.data;
   const userId = req.user!.id;
-  const task = await prisma.$transaction(async (tx) => {
-    await lockProgress(tx, userId);
-    const current = await tx.plannerTask.findFirst({ where: { id: existing.id, userId } });
-    if (!current) return null;
-    const now = new Date();
-    const task = await tx.plannerTask.update({
-      where: { id: existing.id },
-      data: {
-        ...fields,
-        ...(dueAt !== undefined ? { dueAt: dueAt ? new Date(dueAt) : null } : {}),
-        ...(completed !== undefined
-          ? { completedAt: completed ? (current.completedAt ?? now) : null }
-          : {}),
-      },
-    });
-    if (completed && !current.completedAt) {
-      await recordProgress(tx, {
-        userId,
-        kind: 'task',
-        sourceId: task.id,
-        subjectId: task.subjectId,
-        now,
+  const task = await retryWriteConflict(() =>
+    prisma.$transaction(async (tx) => {
+      await lockProgress(tx, userId);
+      const current = await tx.plannerTask.findFirst({ where: { id: req.params.id, userId } });
+      if (!current) return null;
+      const now = new Date();
+      const task = await tx.plannerTask.update({
+        where: { id: current.id },
+        data: {
+          ...fields,
+          ...(dueAt !== undefined ? { dueAt: dueAt ? new Date(dueAt) : null } : {}),
+          ...(completed !== undefined
+            ? { completedAt: completed ? (current.completedAt ?? now) : null }
+            : {}),
+        },
       });
-    }
-    return task;
-  });
+      if (completed && !current.completedAt) {
+        await recordProgress(tx, {
+          userId,
+          kind: 'task',
+          sourceId: task.id,
+          subjectId: task.subjectId,
+          now,
+        });
+      }
+      return task;
+    }, progressTransactionOptions),
+  );
   if (!task) return res.status(404).json({ success: false, message: 'Task not found.' });
   return res.status(200).json({ success: true, message: 'Task updated.', data: publicTask(task) });
 });

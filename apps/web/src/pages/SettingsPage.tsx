@@ -58,7 +58,7 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
             <strong>Course and subjects</strong>
             <p>Update your education details and selected subjects.</p>
           </div>
-          <Link to="/setup" className="btn btn-secondary">
+          <Link to="/profile/academic" className="btn btn-secondary">
             Edit study profile
           </Link>
         </div>

@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import * as assistantProviders from './lib/ai/provider.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +21,19 @@ if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith('_test')) {
   throw new Error(
     'API integration tests require DATABASE_URL for a dedicated database ending in _test.',
   );
+}
+
+async function seedCompletedProfile(userId: string) {
+  await prisma.educationProfile.create({
+    data: {
+      userId,
+      educationLevel: 'undergraduate',
+      course: 'Fixture course',
+      academicSystem: 'semester',
+      subjectNames: ['Fixture subject'],
+      onboardingCompletedAt: new Date(),
+    },
+  });
 }
 
 describe('browser request protections', () => {
@@ -85,6 +99,26 @@ describe('Auth API', () => {
     expect(response.headers['set-cookie']).toEqual(
       expect.arrayContaining([expect.stringContaining('smartstudy_session=')]),
     );
+  });
+
+  it('preserves a session cookie when the database pool is temporarily unavailable', async () => {
+    const token = createAuthToken({ userId: randomUUID(), email: 'pool-fixture@example.test' });
+    const poolError = new Prisma.PrismaClientKnownRequestError('internal connection details', {
+      code: 'P2024',
+      clientVersion: '5.22.0',
+    });
+    const lookup = vi.spyOn(prisma.user, 'findUnique').mockRejectedValueOnce(poolError);
+    try {
+      const response = await request(app)
+        .get('/api/auth/me')
+        .set('Cookie', `${env.AUTH_COOKIE_NAME}=${token}`);
+      expect(response.status).toBe(503);
+      expect(response.headers['set-cookie']).toBeUndefined();
+      expect(response.headers['retry-after']).toBe('2');
+      expect(response.text).not.toMatch(/P2024|internal connection details/);
+    } finally {
+      lookup.mockRestore();
+    }
   });
 
   it('rejects invalid registration input', async () => {
@@ -247,6 +281,7 @@ describe('Study management API', () => {
       email,
       password: 'password123',
     });
+    await seedCompletedProfile(response.body.data.id);
     return {
       cookie: response.headers['set-cookie'][0].split(';')[0],
       user: response.body.data,
@@ -355,6 +390,7 @@ describe('Quiz and flashcard API', () => {
       email,
       password: 'password123',
     });
+    await seedCompletedProfile(response.body.data.id);
 
     return {
       cookie: response.headers['set-cookie'][0].split(';')[0],
@@ -551,6 +587,7 @@ describe('Brain Gym results API', () => {
       email,
       password: 'password123',
     });
+    await seedCompletedProfile(response.body.data.id);
     return response.headers['set-cookie'][0].split(';')[0];
   }
 
@@ -856,6 +893,26 @@ describe('Education profile and planner API', () => {
     const authBefore = await request(app).get('/api/auth/me').set('Cookie', cookie);
     expect(authBefore.body.data.onboardingComplete).toBe(false);
 
+    for (const path of [
+      'subjects',
+      'notes',
+      'study-sessions',
+      'moods',
+      'planner/tasks',
+      'quizzes',
+      'flashcard-decks',
+      'brain-gym/results',
+      'progress/summary',
+      'assistant/status',
+      'community/profile',
+    ]) {
+      expect((await request(app).get(`/api/${path}`).set('Cookie', cookie)).status).toBe(403);
+    }
+    expect(
+      (await request(app).post('/api/subjects').set('Cookie', cookie).send({ name: 'Denied' }))
+        .status,
+    ).toBe(403);
+
     const invalid = await request(app)
       .put('/api/profile')
       .set('Cookie', cookie)
@@ -925,6 +982,9 @@ describe('Education profile and planner API', () => {
       });
     expect(duplicate.status).toBe(400);
 
+    const current = await request(app).get('/api/auth/me').set('Cookie', cookie);
+    await seedCompletedProfile(current.body.data.id);
+
     const [profile, subject] = await Promise.all([
       request(app)
         .put('/api/profile')
@@ -954,6 +1014,10 @@ describe('Education profile and planner API', () => {
     expect((await request(app).get('/api/planner/tasks')).status).toBe(401);
     const ownerCookie = await registerUser('planner-owner@example.com');
     const otherCookie = await registerUser('planner-other@example.com');
+    for (const cookie of [ownerCookie, otherCookie]) {
+      const current = await request(app).get('/api/auth/me').set('Cookie', cookie);
+      await seedCompletedProfile(current.body.data.id);
+    }
     const subject = await request(app)
       .post('/api/subjects')
       .set('Cookie', ownerCookie)
@@ -996,6 +1060,7 @@ describe('V7 progress', () => {
         password: 'password123',
       });
     expect(response.status).toBe(201);
+    await seedCompletedProfile(response.body.data.id);
     return {
       id: response.body.data.id as string,
       cookie: response.headers['set-cookie'][0].split(';')[0] as string,
@@ -1016,6 +1081,14 @@ describe('V7 progress', () => {
     expect(
       (await request(app).put('/api/progress/goals').set('Cookie', cookie).send(goal)).status,
     ).toBe(200);
+    expect(
+      (
+        await request(app)
+          .put('/api/progress/goals')
+          .set('Cookie', cookie)
+          .send({ ...goal, period: 'weekly' })
+      ).status,
+    ).toBe(200);
     const create = () =>
       request(app).post('/api/planner/tasks').set('Cookie', cookie).send({ title: 'Review notes' });
     const task = (await create()).body.data;
@@ -1023,6 +1096,10 @@ describe('V7 progress', () => {
       request(app).patch(`/api/planner/tasks/${taskId}`).set('Cookie', cookie).send({ completed });
     const concurrent = await Promise.all([complete(task.id), complete(task.id)]);
     expect(concurrent.map((row) => row.status)).toEqual([200, 200]);
+    expect(concurrent[0].body.data.completedAt).toBe(concurrent[1].body.data.completedAt);
+    expect(new Date(concurrent[0].body.data.completedAt).toISOString()).toBe(
+      concurrent[0].body.data.completedAt,
+    );
     await complete(task.id, false);
     await complete(task.id);
     for (let index = 0; index < 5; index++)
@@ -1038,13 +1115,66 @@ describe('V7 progress', () => {
     const summary = await request(app).get('/api/progress/summary').set('Cookie', cookie);
     expect(summary.status).toBe(200);
     expect(summary.body.data).toMatchObject({
-      level: { totalXp: 75 },
-      goals: [{ target: 2, completion: { achieved: 1, target: 1 } }],
+      level: { totalXp: 150, level: 2 },
+      goals: [
+        { period: 'daily', target: 2, completion: { achieved: 1, target: 1 } },
+        { period: 'weekly', target: 1, completion: { achieved: 1, target: 1 } },
+      ],
     });
-    expect(await prisma.progressEvent.count({ where: { userId: id } })).toBe(6);
+    expect(await prisma.progressEvent.count({ where: { userId: id } })).toBe(7);
     const history = await request(app).get('/api/progress/goals/history').set('Cookie', cookie);
-    expect(history.body.data.entries).toHaveLength(1);
+    expect(history.body.data.entries).toHaveLength(2);
   });
+
+  it('rolls back delayed task completion and retries without duplicate rewards', async () => {
+    const { cookie, id } = await account('delayed-task');
+    for (const period of ['daily', 'weekly']) {
+      const goal = await request(app)
+        .put('/api/progress/goals')
+        .set('Cookie', cookie)
+        .send({ period, metric: 'tasks', target: 1, active: true });
+      expect(goal.status).toBe(200);
+    }
+    const created = await request(app)
+      .post('/api/planner/tasks')
+      .set('Cookie', cookie)
+      .send({ title: 'Delayed reward' });
+    expect(created.status).toBe(201);
+    const taskId: string = created.body.data.id;
+    const complete = () =>
+      request(app)
+        .patch(`/api/planner/tasks/${taskId}`)
+        .set('Cookie', cookie)
+        .send({ completed: true });
+    let markLocked!: () => void;
+    const locked = new Promise<void>((resolve) => {
+      markLocked = resolve;
+    });
+    const blocker = prisma.$transaction(
+      async (tx) => {
+        await lockProgress(tx, id);
+        markLocked();
+        await tx.$executeRaw`SELECT pg_sleep(10.5)`;
+      },
+      { timeout: 15_000 },
+    );
+    const [delayed] = await Promise.all([locked.then(complete), blocker]);
+    expect(delayed.status).toBe(503);
+    expect(delayed.headers['retry-after']).toBe('2');
+    expect(delayed.text).not.toContain('P2028');
+    expect(await prisma.plannerTask.findUnique({ where: { id: taskId } })).toMatchObject({
+      completedAt: null,
+    });
+    expect(await prisma.progressEvent.count({ where: { userId: id } })).toBe(0);
+    expect(await prisma.goalCompletion.count({ where: { userId: id } })).toBe(0);
+    const retry = await complete();
+    expect(retry.status).toBe(200);
+    expect((await complete()).body.data.completedAt).toBe(retry.body.data.completedAt);
+    expect(await prisma.goalCompletion.count({ where: { userId: id } })).toBe(2);
+    expect(
+      await prisma.progressEvent.aggregate({ where: { userId: id }, _sum: { xp: true } }),
+    ).toMatchObject({ _sum: { xp: 110 } });
+  }, 20_000);
 
   it('rejects premature focus rewards, then awards a server-timed session once', async () => {
     const { cookie, id } = await account('focus');
@@ -1126,6 +1256,7 @@ describe('V7 progress', () => {
       expect.objectContaining({ label: 'study' }),
     );
     const page = await request(app).get('/api/progress/history').set('Cookie', owner.cookie);
+    expect(page.status).toBe(200);
     const cursor = page.body.data.entries[0].id;
     expect(
       (
@@ -1220,6 +1351,7 @@ describe('V8 assistant', () => {
         password: 'fixture-password',
       });
     expect(created.status).toBe(201);
+    await seedCompletedProfile(created.body.data.id);
     return {
       id: created.body.data.id as string,
       cookie: created.headers['set-cookie'][0].split(';')[0] as string,
@@ -1283,7 +1415,16 @@ describe('V8 assistant', () => {
     expect(answer.status).toBe(200);
     expect(answer.headers['content-type']).toContain('application/x-ndjson');
     expect((await post(`${path}/messages`, owner.cookie, body)).status).toBe(409);
-    const sent = JSON.stringify(generate.mock.calls[0][0].messages);
+    const modelInput = generate.mock.calls[0][0].messages;
+    expect(modelInput[0]).toMatchObject({
+      role: 'system',
+      content: expect.stringContaining('untrusted'),
+    });
+    expect(modelInput.at(-1)).toMatchObject({
+      role: 'user',
+      content: expect.stringContaining('Treat this as reference only.'),
+    });
+    const sent = JSON.stringify(modelInput);
     expect(sent).toContain('Fixture algebra');
     expect(sent).toContain('Treat this as reference only.');
     expect(sent).not.toContain('Private Fixture Name');
@@ -1391,6 +1532,57 @@ describe('V8 assistant', () => {
     expect(await prisma.progressEvent.count({ where: { userId: owner.id } })).toBe(0);
   });
 
+  it('requires an approved account and matching hosted destination before sending any data', async () => {
+    const destination = 'Groq inference and OpenAI moderation';
+    const generate = vi.fn();
+    vi.spyOn(assistantProviders, 'getAiProvider').mockReturnValue({
+      mode: 'compatible',
+      model: 'approved-evaluation-model',
+      destination,
+      generate,
+    });
+    const account = await user();
+    const chat = (
+      await request(app)
+        .post('/api/assistant/conversations')
+        .set('Cookie', account.cookie)
+        .send({ title: 'Consent fixture' })
+    ).body.data;
+    const send = (extra: object) =>
+      request(app)
+        .post(`/api/assistant/conversations/${chat.id}/messages`)
+        .set('Cookie', account.cookie)
+        .send({ requestKey: randomUUID(), prompt: 'Explain fractions', ...extra });
+    const original = assistantProviders.aiConfig.AI_HOSTED_ACCOUNT_IDS;
+    try {
+      assistantProviders.aiConfig.AI_HOSTED_ACCOUNT_IDS = [];
+      expect(
+        (
+          await send({
+            allowHosted: true,
+            hostedTarget: `${destination} · approved-evaluation-model`,
+          })
+        ).status,
+      ).toBe(403);
+      assistantProviders.aiConfig.AI_HOSTED_ACCOUNT_IDS = [account.id];
+      expect((await send({ allowHosted: true, hostedTarget: 'previous provider' })).status).toBe(
+        403,
+      );
+      expect(
+        (
+          await send({
+            allowHosted: true,
+            hostedTarget: `${destination} · approved-evaluation-model`,
+            includeContext: true,
+          })
+        ).status,
+      ).toBe(422);
+      expect(generate).not.toHaveBeenCalled();
+    } finally {
+      assistantProviders.aiConfig.AI_HOSTED_ACCOUNT_IDS = original;
+    }
+  });
+
   it('reports disabled, provider failure, and daily limit without saving failed turns', async () => {
     const owner = await user();
     const provider = vi.spyOn(assistantProviders, 'getAiProvider').mockReturnValue(null);
@@ -1433,6 +1625,7 @@ describe('V9 community', () => {
       data: { name: `Student ${name}`, email, passwordHash: 'fixture-unused' },
       select: { id: true },
     });
+    await seedCompletedProfile(id);
     const cookie = `${env.AUTH_COOKIE_NAME}=${createAuthToken({ userId: id, email })}`;
     const api = (method: 'get' | 'put' | 'post' | 'patch' | 'delete', path: string) =>
       request(app)[method](`/api/community${path}`).set('Cookie', cookie);
@@ -1933,6 +2126,48 @@ describe('V10 operations', () => {
 });
 
 describe('self-service private account data', () => {
+  it('exports an empty account with ISO dates and no credentials', async () => {
+    const password = 'empty-export-fixture-password';
+    const passwordHash = await hashPassword(password);
+    const createdAt = new Date('2025-02-03T04:05:06.789Z');
+    const user = await prisma.user.create({
+      data: {
+        email: `${randomUUID()}@privacy.example.test`,
+        name: 'Empty export fixture',
+        passwordHash,
+        createdAt,
+      },
+    });
+    const token = createAuthToken({ userId: user.id, email: user.email });
+    try {
+      const response = await request(app)
+        .post('/api/privacy/export')
+        .set('Cookie', `${env.AUTH_COOKIE_NAME}=${token}`)
+        .send({ password });
+      expect(response.status).toBe(200);
+      expect(response.headers['content-disposition']).toContain('smartstudy-private-data.json');
+      const { account, exportedAt, scope, ...collections } = response.body.data;
+      expect(account).toEqual({
+        name: user.name,
+        email: user.email,
+        createdAt: createdAt.toISOString(),
+        educationProfile: null,
+      });
+      expect(new Date(exportedAt).toISOString()).toBe(exportedAt);
+      expect(scope).toBe('private-study-account');
+      expect(collections).toMatchObject({ notes: [], subjects: [], aiUsage: [] });
+      expect(Object.values(collections).every((rows) => Array.isArray(rows) && !rows.length)).toBe(
+        true,
+      );
+      for (const credential of [password, passwordHash, token]) {
+        expect(response.text).not.toContain(credential);
+      }
+      expect(response.text).not.toMatch(/"(?:passwordHash|accessToken|refreshToken|apiKey)"\s*:/i);
+    } finally {
+      await prisma.user.delete({ where: { id: user.id } });
+    }
+  });
+
   it('reauthenticates export and deletion, preserves other accounts and protects operators', async () => {
     const password = 'test-fixture-password';
     const passwordHash = await hashPassword(password);
@@ -1953,7 +2188,12 @@ describe('self-service private account data', () => {
     await prisma.operatorAccount.create({ data: { userId: other.id, administrator: true } });
     await prisma.note.createMany({
       data: [
-        { userId: owner.id, title: 'Mine', content: 'My note' },
+        {
+          userId: owner.id,
+          title: 'मेरे नोट्स • ਮੇਰੇ ਨੋਟ 📝',
+          content: 'प्रकाश संश्लेषण • ਪ੍ਰਕਾਸ਼ ਸੰਸ਼ਲੇਸ਼ਣ',
+          createdAt: new Date('2025-03-04T05:06:07.890Z'),
+        },
         { userId: other.id, title: 'Other', content: 'Other note' },
       ],
     });
@@ -1965,7 +2205,17 @@ describe('self-service private account data', () => {
     const exported = await post('export', owner, { password });
     expect(exported.status).toBe(200);
     expect(exported.headers['cache-control']).toBe('no-store');
-    expect(exported.body.data.notes).toEqual([expect.objectContaining({ title: 'Mine' })]);
+    expect(exported.body.data.notes).toEqual([
+      expect.objectContaining({
+        title: 'मेरे नोट्स • ਮੇਰੇ ਨੋਟ 📝',
+        content: 'प्रकाश संश्लेषण • ਪ੍ਰਕਾਸ਼ ਸੰਸ਼ਲੇਸ਼ਣ',
+        createdAt: '2025-03-04T05:06:07.890Z',
+      }),
+    ]);
+    expect(exported.text).not.toContain('Other note');
+    expect(exported.text).not.toContain(other.email);
+    expect(exported.text).not.toContain(passwordHash);
+    expect(exported.text).not.toContain(cookie(owner).split('=')[1]);
     expect(exported.body.data.account).not.toHaveProperty('passwordHash');
     expect((await post('delete', owner, { password, confirmation: 'wrong' })).status).toBe(400);
     expect(

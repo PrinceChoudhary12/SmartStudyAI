@@ -13,14 +13,14 @@ type MoodEntry = {
   createdAt: string;
 };
 
-const quotes: Record<Mood, string> = {
-  happy: 'Your progress is proof that consistency creates momentum.',
-  focused: 'One clear goal is worth a hundred scattered tasks.',
-  calm: 'A calm mind helps you absorb what matters most.',
-  tired: 'Rest is part of progress. Protect your energy and keep going gently.',
-  stressed: 'Small steady steps will get you through this session.',
-  sad: 'Even difficult days can still contain meaningful learning.',
-  excited: 'Channel that energy into one focused next step.',
+const studySuggestions: Record<Mood, string> = {
+  happy: 'Pick one task to finish while you have momentum.',
+  focused: 'Set a timer for the task you want to finish.',
+  calm: 'Try reviewing a topic you studied recently.',
+  tired: 'Take a short break, or choose a lighter review task.',
+  stressed: 'Pick a task you can finish in a few minutes.',
+  sad: 'Give yourself time to pause before you plan another session.',
+  excited: 'Write down your ideas, then choose one to work on first.',
 };
 
 const moodOptions: Mood[] = ['happy', 'focused', 'calm', 'tired', 'stressed', 'sad', 'excited'];
@@ -88,7 +88,6 @@ export function MoodPage() {
     <div className="page-stack product-page">
       <header className="page-heading">
         <div>
-          <p className="eyebrow accent">Organize</p>
           <h2>Mood check-in</h2>
           <p>A brief, private note to help you reflect before studying.</p>
         </div>
@@ -140,7 +139,7 @@ export function MoodPage() {
         </Card>
 
         <Card title="Motivation">
-          <p className="mood-quote">{quotes[selectedMood]}</p>
+          <p className="mood-quote">{studySuggestions[selectedMood]}</p>
 
           <h3>Recent check-ins</h3>
           {loading ? (

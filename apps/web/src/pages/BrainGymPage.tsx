@@ -776,23 +776,13 @@ export function BrainGymPage({ onNavigate }: { onNavigate?: (page: 'dashboard') 
   };
 
   return (
-    <div className="page-stack brain-gym-page">
-      <section className="gym-hero">
-        <div className="gym-hero-copy">
-          <p className="eyebrow accent">A little practice, often</p>
+    <div className="page-stack product-page brain-gym-page">
+      <header className="page-heading">
+        <div>
           <h2>Brain Gym</h2>
-          <p>
-            Short games for memory, logic and reaction. Your saved results stay private to your
-            account.
-          </p>
+          <p>Practice memory, pattern recognition, reaction time, or attention.</p>
         </div>
-        <div className="gym-hero-mark" aria-hidden="true">
-          <span>BG</span>
-          <i>✦</i>
-          <i>●</i>
-          <i>▲</i>
-        </div>
-      </section>
+      </header>
       {activeGame ? (
         <>
           <div className="gym-active-toolbar">
@@ -849,7 +839,6 @@ export function BrainGymPage({ onNavigate }: { onNavigate?: (page: 'dashboard') 
         <>
           <div className="gym-dashboard-controls">
             <div>
-              <p className="eyebrow">Choose a session</p>
               <h3>Pick your next challenge</h3>
             </div>
             <DifficultyControl value={difficulty} onChange={setDifficulty} />

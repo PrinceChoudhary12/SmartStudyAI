@@ -5,12 +5,13 @@ import { prisma } from '../lib/prisma.js';
 import { goalProgress, lockProgress, readBadges, xpSummary } from '../lib/progress.js';
 import { dayMs, goalLimits, periodStart, utcDay } from '../lib/progressPolicy.js';
 import { learningAnalytics } from '../lib/progressAnalytics.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 
 export const progressRouter = Router();
 progressRouter.use(
   '/progress',
   requireAuth,
+  requireOnboarded,
   rateLimit({
     limit: 180,
     windowMs: 60_000,

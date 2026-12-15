@@ -1,4 +1,7 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+import { hostedProvider } from './hosted.js';
+export { ProviderPolicyError } from './hosted.js';
 
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 type Draft = { kind: 'quiz' | 'flashcards' | 'plan'; count: number; schema: object };
@@ -9,15 +12,40 @@ export type GenerateOptions = {
   onText?: (text: string) => void;
   draft?: Draft;
 };
+export type ProviderHealth = 'ready' | 'unavailable' | 'unknown';
+
 export interface Provider {
-  mode: 'ollama' | 'test';
+  mode: 'ollama' | 'test' | 'compatible';
   model: string;
+  destination?: string;
+  probe?(): Promise<ProviderHealth>;
   generate(options: GenerateOptions): Promise<Generation>;
 }
 
 const configSchema = z.object({
-  AI_PROVIDER: z.enum(['disabled', 'ollama', 'test']).default('disabled'),
+  AI_PROVIDER: z.enum(['disabled', 'ollama', 'test', 'compatible']).default('disabled'),
   AI_MODEL: z.enum(['qwen2.5:1.5b', 'qwen2.5:7b']).default('qwen2.5:1.5b'),
+  AI_COMPATIBLE_BASE_URL: z
+    .enum(['https://api.openai.com/v1', 'https://api.groq.com/openai/v1'])
+    .optional(),
+  AI_COMPATIBLE_MODEL: z
+    .string()
+    .regex(/^[a-zA-Z0-9_./:-]{1,100}$/)
+    .optional(),
+  AI_COMPATIBLE_KEY: z.string().min(10).optional(),
+  AI_MODERATION_KEY: z.string().min(10).optional(),
+  AI_HOSTED_ACCOUNT_IDS: z
+    .string()
+    .max(4096)
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)).max(40)),
+  AI_HOSTED_APPROVED: z.enum(['yes', 'no']).default('no'),
   AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(60_000),
   AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(1000).default(100),
   AI_DAILY_LIMIT: z.coerce.number().int().min(1).max(30).default(10),
@@ -27,6 +55,19 @@ export function loadAiConfig(values: NodeJS.ProcessEnv) {
   const config = configSchema.parse(values);
   if (config.AI_PROVIDER === 'test' && values.NODE_ENV !== 'test')
     throw new Error('The fixture AI provider requires NODE_ENV=test.');
+  if (
+    config.AI_PROVIDER === 'compatible' &&
+    (config.AI_HOSTED_APPROVED !== 'yes' ||
+      values.DEPLOYMENT_MODE === 'pilot' ||
+      config.AI_HOSTED_ACCOUNT_IDS.length === 0 ||
+      !config.AI_COMPATIBLE_BASE_URL ||
+      !config.AI_COMPATIBLE_MODEL ||
+      !config.AI_COMPATIBLE_KEY ||
+      !config.AI_MODERATION_KEY)
+  )
+    throw new Error(
+      'Hosted AI requires explicit operator approval, an allowlisted provider, and moderation credentials.',
+    );
   return config;
 }
 export const aiConfig = loadAiConfig(process.env);
@@ -40,28 +81,57 @@ const packet = z.object({
 });
 
 export function ollamaProvider(model: string, client: typeof fetch = fetch): Provider {
+  let probeCache: { until: number; pending: Promise<ProviderHealth> } | undefined;
+  async function probe(): Promise<ProviderHealth> {
+    try {
+      const response = await client('http://127.0.0.1:11434/api/tags', {
+        redirect: 'error',
+        signal: AbortSignal.timeout(1200),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return 'unavailable';
+      }
+      const tags = (await response.json()) as { models?: { name?: string }[] };
+      return tags.models?.some((item) => item.name === model) ? 'ready' : 'unavailable';
+    } catch {
+      return 'unavailable';
+    }
+  }
   return {
     mode: 'ollama',
     model,
+    probe() {
+      if (!probeCache || probeCache.until < Date.now())
+        probeCache = { until: Date.now() + 30_000, pending: probe() };
+      return probeCache.pending;
+    },
     async generate({ messages, signal, onText, draft }) {
-      const response = await client('http://127.0.0.1:11434/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        redirect: 'error',
-        signal,
-        body: JSON.stringify({
-          model,
-          messages,
-          stream: true,
-          ...(draft ? { format: draft.schema } : {}),
-          options: {
-            num_ctx: 8192,
-            num_predict: draft ? 2500 : 1000,
-            temperature: draft ? 0.1 : 0.4,
-          },
-          keep_alive: '2m',
-        }),
-      });
+      const fetchChat = () =>
+        client('http://127.0.0.1:11434/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          redirect: 'error',
+          signal,
+          body: JSON.stringify({
+            model,
+            messages,
+            stream: true,
+            ...(draft ? { format: draft.schema } : {}),
+            options: {
+              num_ctx: 8192,
+              num_predict: draft ? 2500 : 1000,
+              temperature: draft ? 0.1 : 0.2,
+            },
+            keep_alive: '2m',
+          }),
+        });
+      let response = await fetchChat();
+      if (response.status === 502 || response.status === 503) {
+        await response.body?.cancel();
+        await delay(150, undefined, { signal });
+        response = await fetchChat();
+      }
       if (!response.ok || !response.body) {
         await response.body?.cancel();
         throw new Error('Local model unavailable');
@@ -111,6 +181,7 @@ export function fixtureProvider(): Provider {
   if (process.env.NODE_ENV !== 'test') throw new Error('Test fixture unavailable.');
   return {
     mode: 'test',
+    probe: async () => 'ready',
     model: 'test-fixture',
     async generate({ signal, onText, draft }) {
       signal.throwIfAborted();
@@ -149,7 +220,14 @@ const configuredProvider: Provider | null =
     ? ollamaProvider(aiConfig.AI_MODEL)
     : aiConfig.AI_PROVIDER === 'test'
       ? fixtureProvider()
-      : null;
+      : aiConfig.AI_PROVIDER === 'compatible'
+        ? hostedProvider({
+            base: aiConfig.AI_COMPATIBLE_BASE_URL!,
+            model: aiConfig.AI_COMPATIBLE_MODEL!,
+            key: aiConfig.AI_COMPATIBLE_KEY!,
+            moderationKey: aiConfig.AI_MODERATION_KEY!,
+          })
+        : null;
 
 export function getAiProvider() {
   return configuredProvider;

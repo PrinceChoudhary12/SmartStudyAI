@@ -60,13 +60,15 @@ export function CommunityPage(props: { userId: string; revision: number; refresh
   const status = useCommunity<Status>('/profile', props.revision);
   const loaded = status.data;
   return (
-    <div className="page-stack community-workspace">
-      <div>
-        <h2>Community</h2>
-        <p className="page-description">
-          Find study partners and collaborate through your SmartStudy workspace.
-        </p>
-      </div>
+    <div className="page-stack product-page community-workspace">
+      <header className="page-heading">
+        <div>
+          <h2>Community</h2>
+          <p className="page-description">
+            Find study partners and collaborate through your SmartStudy workspace.
+          </p>
+        </div>
+      </header>
       <Feedback error={status.error} loading={!loaded && !status.error} />
       {loaded && !loaded.enabled && (
         <Panel title="Community access is restricted">

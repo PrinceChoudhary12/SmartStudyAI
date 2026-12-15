@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { clearOnboardingDraft, onboardingDraftKey } from '../lib/onboardingDraft';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 
@@ -264,10 +265,12 @@ function normalizeLoadedProfile(profile: SavedProfile): Profile {
 }
 
 export function OnboardingPage({
-  onLogout,
+  userId,
+  editing = false,
   onComplete,
 }: {
-  onLogout: () => void;
+  userId: string;
+  editing?: boolean;
   onComplete: () => Promise<void>;
 }) {
   const navigate = useNavigate();
@@ -279,12 +282,13 @@ export function OnboardingPage({
   const [customCourse, setCustomCourse] = useState('');
   const [customSubject, setCustomSubject] = useState('');
   const [loading, setLoading] = useState(true);
-  const [profileWasComplete, setProfileWasComplete] = useState(false);
+  const stepContent = useRef<HTMLDivElement>(null);
+  const focusNextStep = useRef(false);
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const loadProfile = async () => {
+  const loadProfile = useCallback(async () => {
     setLoading(true);
     setLoadError('');
     try {
@@ -298,9 +302,33 @@ export function OnboardingPage({
         throw new Error(payload.message ?? 'Education profile could not be loaded.');
       if (payload.data) {
         setProfile(normalizeLoadedProfile(payload.data));
-        setProfileWasComplete(payload.data.onboardingComplete);
         if (!(coursesByLevel[payload.data.educationLevel] ?? []).includes(payload.data.course)) {
           setCustomCourse(payload.data.course);
+        }
+      }
+      if (!editing) {
+        try {
+          const draft = JSON.parse(
+            sessionStorage.getItem(onboardingDraftKey(userId)) ?? 'null',
+          ) as {
+            profile: Profile;
+            step: number;
+            customCourse: string;
+          } | null;
+          if (
+            draft?.profile &&
+            Object.hasOwn(coursesByLevel, draft.profile.educationLevel) &&
+            Array.isArray(draft.profile.subjectNames) &&
+            Number.isInteger(draft.step) &&
+            draft.step >= 0 &&
+            draft.step <= 4
+          ) {
+            setProfile(draft.profile);
+            setStep(draft.step);
+            setCustomCourse(draft.customCourse);
+          }
+        } catch {
+          // An unavailable or invalid draft never blocks setup.
         }
       }
     } catch (error) {
@@ -310,11 +338,29 @@ export function OnboardingPage({
     } finally {
       setLoading(false);
     }
-  };
+  }, [editing, userId]);
 
   useEffect(() => {
     void loadProfile();
-  }, []);
+  }, [loadProfile]);
+
+  useEffect(() => {
+    if (editing || loading || loadError) return;
+    try {
+      sessionStorage.setItem(
+        onboardingDraftKey(userId),
+        JSON.stringify({ profile, step, customCourse }),
+      );
+    } catch {
+      // The current step still works when browser storage is unavailable.
+    }
+  }, [editing, userId, loading, loadError, profile, step, customCourse]);
+
+  useEffect(() => {
+    if (!focusNextStep.current) return;
+    focusNextStep.current = false;
+    stepContent.current?.querySelector<HTMLElement>('h2')?.focus();
+  }, [step]);
 
   const courseOptions = useMemo(
     () => coursesByLevel[profile.educationLevel],
@@ -393,7 +439,8 @@ export function OnboardingPage({
       if (!response.ok || !payload.success)
         throw new Error(payload.message ?? 'Education profile could not be saved.');
       await onComplete();
-      navigate('/', { replace: true });
+      if (!editing) clearOnboardingDraft(userId);
+      navigate(editing ? '/profile' : '/', { replace: true });
     } catch (error) {
       setSaveError(
         error instanceof Error ? error.message : 'Education profile could not be saved.',
@@ -421,6 +468,7 @@ export function OnboardingPage({
       return;
     }
     setSaveError('');
+    focusNextStep.current = true;
     setStep((current) => Math.min(current + 1, 4));
   };
 
@@ -451,9 +499,12 @@ export function OnboardingPage({
     <div className="onboarding-page">
       <section className="onboarding-card" aria-labelledby="onboarding-title">
         <div className="onboarding-heading">
-          <p className="eyebrow accent">Your study profile</p>
-          <h2 id="onboarding-title">Make this space yours</h2>
-          <p>Set up your course once. You can adjust it later in your profile.</p>
+          {editing ? (
+            <h2 id="onboarding-title">Edit your academic profile</h2>
+          ) : (
+            <h1 id="onboarding-title">Set up your academic profile</h1>
+          )}
+          <p>Choose your course and subjects. You can update these details from your profile.</p>
         </div>
         <ol className="onboarding-progress" aria-label="Setup progress">
           {stepTitles.map((title, index) => (
@@ -462,16 +513,20 @@ export function OnboardingPage({
               className={index === step ? 'current' : index < step ? 'complete' : ''}
               aria-current={index === step ? 'step' : undefined}
             >
-              <span>{index < step ? '✓' : index + 1}</span>
+              <span aria-hidden="true">{index < step ? '✓' : index + 1}</span>
+              <span className="onboarding-progress-label">
+                Step {index + 1}
+                {index < step ? ', complete' : ''}:{' '}
+              </span>
               <small>{title}</small>
             </li>
           ))}
         </ol>
 
-        <div className="onboarding-step" key={step}>
+        <div className="onboarding-step" key={step} ref={stepContent}>
           {step === 0 ? (
             <>
-              <h2>Where are you in your learning?</h2>
+              <h2 tabIndex={-1}>Where are you in your learning?</h2>
               <p className="onboarding-help">
                 Choose the closest fit. You can use custom details in the next steps.
               </p>
@@ -509,7 +564,7 @@ export function OnboardingPage({
 
           {step === 1 ? (
             <>
-              <h2>What are you studying?</h2>
+              <h2 tabIndex={-1}>What are you studying?</h2>
               <p className="onboarding-help">
                 Search the catalogue or choose “Other / Custom” to enter a program not listed.
               </p>
@@ -596,7 +651,7 @@ export function OnboardingPage({
 
           {step === 2 ? (
             <>
-              <h2>Add academic details if they help</h2>
+              <h2 tabIndex={-1}>Add academic details if they help</h2>
               <p className="onboarding-help">
                 These are optional. Not every program follows semesters or a fixed duration.
               </p>
@@ -694,7 +749,7 @@ export function OnboardingPage({
 
           {step === 3 ? (
             <>
-              <h2>Choose your subjects</h2>
+              <h2 tabIndex={-1}>Choose your subjects</h2>
               <p className="onboarding-help">
                 Suggestions are a starting point, not an official syllabus. Add your own if they do
                 not match your institution.
@@ -781,7 +836,7 @@ export function OnboardingPage({
 
           {step === 4 ? (
             <>
-              <h2>Review your setup</h2>
+              <h2 tabIndex={-1}>Review your setup</h2>
               <p className="onboarding-help">You can go back to change anything before saving.</p>
               <dl className="onboarding-review">
                 <div>
@@ -829,14 +884,10 @@ export function OnboardingPage({
           </p>
         ) : null}
         <div className="onboarding-actions">
-          {profileWasComplete ? (
+          {editing && (
             <Link to="/profile" className="onboarding-skip">
               Cancel
             </Link>
-          ) : (
-            <button type="button" className="onboarding-skip" onClick={onLogout}>
-              Sign out
-            </button>
           )}
           <div>
             {step > 0 ? (
@@ -845,6 +896,7 @@ export function OnboardingPage({
                 className="btn btn-secondary"
                 onClick={() => {
                   setSaveError('');
+                  focusNextStep.current = true;
                   setStep((current) => Math.max(0, current - 1));
                 }}
               >
@@ -862,7 +914,7 @@ export function OnboardingPage({
                 disabled={saving || !profile.course || profile.subjectNames.length === 0}
                 onClick={() => void save()}
               >
-                {saving ? 'Saving…' : 'Finish setup'}
+                {saving ? 'Saving…' : editing ? 'Save profile' : 'Finish setup'}
               </button>
             )}
           </div>

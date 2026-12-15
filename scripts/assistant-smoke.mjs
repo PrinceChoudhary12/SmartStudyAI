@@ -24,9 +24,9 @@ const base = server
   ? `http://127.0.0.1:${server.address().port}/api`
   : 'https://localhost:58443/api';
 let cookie;
-const post = (path, data) =>
+const post = (path, data, method = 'POST') =>
   globalThis.fetch(base + path, {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
     body: JSON.stringify(data),
   });
@@ -41,6 +41,18 @@ try {
   assert.equal(registration.status, 201);
   cookie = registration.headers.get('set-cookie').split(';')[0];
   await registration.body.cancel();
+  const profile = await post(
+    '/profile',
+    {
+      educationLevel: 'undergraduate',
+      course: 'Assistant smoke',
+      academicSystem: 'semester',
+      subjectNames: ['Mathematics'],
+    },
+    'PUT',
+  );
+  assert.equal(profile.status, 200);
+  await profile.body.cancel();
   const chat = await post('/assistant/conversations', { title: 'Synthetic Smoke' });
   assert.equal(chat.status, 201);
   const { data } = await chat.json();

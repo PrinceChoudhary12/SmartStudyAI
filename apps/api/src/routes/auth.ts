@@ -174,11 +174,6 @@ authRouter.post('/auth/logout', (_req, res) => {
 });
 
 authRouter.get('/auth/me', requireAuth, async (req, res) => {
-  const educationProfile = await prisma.educationProfile.findUnique({
-    where: { userId: req.user!.id },
-    select: { onboardingCompletedAt: true },
-  });
-
   return res.status(200).json({
     success: true,
     data: {
@@ -187,9 +182,7 @@ authRouter.get('/auth/me', requireAuth, async (req, res) => {
       email: req.user?.email,
       createdAt: req.user?.createdAt,
       updatedAt: req.user?.updatedAt,
-      onboardingComplete:
-        educationProfile?.onboardingCompletedAt !== null &&
-        educationProfile?.onboardingCompletedAt !== undefined,
+      onboardingComplete: req.user!.onboardingComplete,
     },
   });
 });
