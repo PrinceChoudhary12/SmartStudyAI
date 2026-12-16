@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { hostedProvider } from './hosted.js';
-export { ProviderPolicyError, ProviderQuotaError } from './hosted.js';
+export { ProviderPolicyError, ProviderQuotaError, ProviderResponseError } from './hosted.js';
 
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 type Draft = { kind: 'quiz' | 'flashcards' | 'plan'; count: number; schema: object };

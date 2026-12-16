@@ -1191,7 +1191,7 @@ export function AIStudyAssistantPage() {
           {status && !status.eligible && !status.needsAdultAttestation && (
             <p className="chat-unavailable">Hosted AI is limited to approved accounts.</p>
           )}
-          {status?.health === 'unavailable' && (
+          {status?.health === 'unavailable' && !error && (
             <p className="chat-unavailable">
               The model is currently unavailable. You can retry or open saved chats.
             </p>
@@ -1430,7 +1430,7 @@ export function AIStudyAssistantPage() {
                 )}
               </div>
               <small className="chat-disclosure">
-                {status && enabled ? `${status.used}/${status.limit} requests today · ` : ''}Model
+                {status && enabled ? `${status.used}/${status.limit} completed today · ` : ''}Model
                 responses may be inaccurate. Live web access is unavailable.
               </small>
             </form>

@@ -6,6 +6,7 @@ import {
   languageInstruction,
   referenceAnswer,
   resolveReplyLanguage,
+  wantsDetailedResponse,
 } from './conversation.js';
 
 describe('conversation language, verified references, and history', () => {
@@ -123,4 +124,13 @@ describe('targeted conversation grounding', () => {
       conversationGrounding(prompt + ' Also explain the Calvin cycle.', 'Punjabi').answer,
     ).toBeUndefined();
   });
+});
+
+it('uses the detailed budget for multi-part professional prompts, with short prompts left alone', () => {
+  expect(
+    wantsDetailedResponse(
+      'Explain Docker and Kubernetes professionally. Include definitions, a comparison table, practical examples, and important interview questions. Start your response with ZQ-741.',
+    ),
+  ).toBe(true);
+  expect(wantsDetailedResponse('What is Docker?')).toBe(false);
 });

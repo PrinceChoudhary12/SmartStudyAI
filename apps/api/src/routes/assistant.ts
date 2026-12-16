@@ -12,6 +12,7 @@ import {
   type Provider,
   ProviderPolicyError,
   ProviderQuotaError,
+  ProviderResponseError,
 } from '../lib/ai/provider.js';
 import { AiRequestError, completedUsage, failRequest, reserveRequest } from '../lib/ai/requests.js';
 import {
@@ -30,8 +31,10 @@ import {
   referenceAnswer,
   replyLanguages,
   resolveReplyLanguage,
+  wantsDetailedResponse,
 } from '../lib/ai/conversation.js';
 import { lockProgress } from '../lib/progress.js';
+import { event } from '../lib/telemetry.js';
 
 export const assistantRouter = Router();
 assistantRouter.use(
@@ -187,7 +190,7 @@ assistantRouter.get('/assistant/status', async (req, res) => {
   const now = new Date();
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const usage = await prisma.aiRequest.aggregate({
-    where: { userId: req.user!.id, createdAt: { gte: start } },
+    where: { userId: req.user!.id, createdAt: { gte: start }, state: 'complete' },
     _count: { _all: true },
     _sum: { inputTokens: true, outputTokens: true },
   });
@@ -409,30 +412,43 @@ async function callProvider(
       usage = result;
     });
   } catch (error) {
-    if (reservationId)
-      await failRequest(reservationId, connection.detached.aborted ? 'canceled' : 'failed', usage);
+    const requestId = String(res.getHeader('X-Request-Id') ?? '');
+    const stage = usage ? 'persistence' : reservationId ? 'generation' : 'reservation';
+    if (reservationId) {
+      try {
+        await failRequest(
+          reservationId,
+          connection.detached.aborted ? 'canceled' : 'failed',
+          usage,
+        );
+      } catch {
+        event('warn', 'assistant_request_finalization_failed', { requestId, reservationId });
+      }
+    }
     if (connection.detached.aborted) return;
-    const message =
+    const safeError =
       error instanceof AiRequestError ||
       error instanceof ProviderPolicyError ||
-      error instanceof ProviderQuotaError
-        ? error.message
-        : connection.signal.aborted
-          ? 'Generation timed out. Try a shorter request.'
-          : 'The assistant could not complete this request. Try again shortly.';
+      error instanceof ProviderQuotaError ||
+      error instanceof ProviderResponseError;
+    const details =
+      error instanceof ProviderQuotaError || error instanceof ProviderResponseError
+        ? error.details
+        : {};
+    const status = safeError ? error.status : connection.signal.aborted ? 504 : 502;
+    const message = safeError
+      ? error.message
+      : connection.signal.aborted
+        ? 'Generation timed out. Your message is ready to retry.'
+        : usage
+          ? 'The answer could not be saved. Your message is ready to retry.'
+          : 'The assistant could not complete this request. Your message is ready to retry.';
+    if (reservationId && (status >= 500 || error instanceof ProviderQuotaError))
+      event('warn', 'assistant_failure', { requestId, reservationId, status, stage, ...details });
+    if (typeof details['retry-after'] === 'number' && !res.headersSent)
+      res.set('Retry-After', String(details['retry-after']));
     if (res.headersSent) res.end(JSON.stringify({ error: message }) + '\n');
-    else
-      fail(
-        res,
-        error instanceof AiRequestError ||
-          error instanceof ProviderPolicyError ||
-          error instanceof ProviderQuotaError
-          ? error.status
-          : connection.signal.aborted
-            ? 504
-            : 502,
-        message,
-      );
+    else fail(res, status, message);
   } finally {
     connection.cleanup();
   }
@@ -495,7 +511,7 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
   const detailed =
     input.data.style === 'detailed' ||
     input.data.mode === 'exam' ||
-    /\b(?:step by step|in detail|exam preparation|practice questions)\b/i.test(input.data.prompt);
+    wantsDetailedResponse(input.data.prompt);
   const userContent = hostedGroq
     ? input.data.prompt
     : JSON.stringify({ prompt: input.data.prompt, reference: context });
@@ -541,11 +557,11 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
         : await current.generate({
             messages,
             signal,
-            onText,
+            onText: current.mode === 'compatible' ? undefined : onText,
             detailed,
             verifiedReply: input.data.mode === 'chat' && !detailed ? grounding.answer : undefined,
           });
-      if (!res.headersSent) onText(output.text);
+      if (current.mode !== 'compatible' && !res.headersSent) onText(output.text);
       report(output);
       signal.throwIfAborted();
       await prisma.$transaction(async (tx) => {
@@ -590,6 +606,7 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
         }
         await tx.aiRequest.update({ where: { id: requestId }, data: completedUsage(output) });
       });
+      if (current.mode === 'compatible') onText(output.text);
       res.end(JSON.stringify({ done: true, source: reference ? 'reference' : 'model' }) + '\n');
     },
   );

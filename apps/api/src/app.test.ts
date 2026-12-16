@@ -1704,9 +1704,47 @@ describe('V8 assistant', () => {
     const daily = assistantProviders.aiConfig.AI_DAILY_LIMIT;
     assistantProviders.aiConfig.AI_DAILY_LIMIT = 1;
     try {
-      expect((await send()).status).toBe(429);
+      const status = () => request(app).get('/api/assistant/status').set('Cookie', owner.cookie);
+      expect((await status()).body.data.used).toBe(0);
+      provider.mockReturnValue(assistantProviders.fixtureProvider());
+      expect((await send()).status).toBe(200);
+      expect((await status()).body.data.used).toBe(1);
+      const capped = await send();
+      expect(capped.status).toBe(429);
+      expect(capped.body.message).toContain('allowance');
     } finally {
       assistantProviders.aiConfig.AI_DAILY_LIMIT = daily;
+    }
+  });
+  it('caps failed attempts even when no successful answer has been charged', async () => {
+    const owner = await user();
+    vi.spyOn(assistantProviders, 'getAiProvider').mockReturnValue({
+      ...assistantProviders.fixtureProvider(),
+      generate: async () => {
+        throw new Error('synthetic failure');
+      },
+    });
+    const chat = await request(app)
+      .post('/api/assistant/conversations')
+      .set('Cookie', owner.cookie)
+      .send({ title: 'Attempt fixture' });
+    const send = () =>
+      request(app)
+        .post('/api/assistant/conversations/' + chat.body.data.id + '/messages')
+        .set('Cookie', owner.cookie)
+        .send({ requestKey: randomUUID(), prompt: 'Explain fractions.' });
+    const original = assistantProviders.aiConfig.AI_DAILY_LIMIT;
+    assistantProviders.aiConfig.AI_DAILY_LIMIT = 1;
+    try {
+      expect((await send()).status).toBe(502);
+      expect((await send()).status).toBe(502);
+      const capped = await send();
+      expect(capped.status).toBe(429);
+      expect(capped.body.message).toContain('attempt limit');
+      const status = await request(app).get('/api/assistant/status').set('Cookie', owner.cookie);
+      expect(status.body.data.used).toBe(0);
+    } finally {
+      assistantProviders.aiConfig.AI_DAILY_LIMIT = original;
     }
   });
 });

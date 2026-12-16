@@ -85,6 +85,17 @@ export function followUpInstruction(prompt: string, hasRecentTurns: boolean) {
   return 'This is a follow-up. Resolve the reference from the latest relevant turn. Carry forward its subject, constraints and worked quantities unless the user explicitly changes them. For an equivalent example, keep the original value and show why the new representation is equal.';
 }
 
+export function wantsDetailedResponse(prompt: string) {
+  if (/\b(?:step by step|in detail|exam preparation|practice questions)\b/i.test(prompt))
+    return true;
+  const requestedFormats = [
+    /\b(?:comparison table|compare .+ in a table)\b/i,
+    /\b(?:examples?|worked problems?)\b/i,
+    /\b(?:interview questions|answer key|code (?:block|sample)|definitions)\b/i,
+  ];
+  return requestedFormats.filter((pattern) => pattern.test(prompt)).length >= 2;
+}
+
 export const groqModerationTextBytes = 4200;
 
 const encoder = new TextEncoder();

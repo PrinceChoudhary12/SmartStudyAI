@@ -244,6 +244,44 @@ describe('hosted assistant safety', () => {
     }
   });
 
+  it('discards truncated inference and exposes only the moderated replacement after one retry', async () => {
+    const verdict = () =>
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: '{"flagged":false}' } }],
+      });
+    const truncated = () =>
+      new Response(
+        'data: {"choices":[{"delta":{"content":"discard this"},"finish_reason":"length"}]}\n\n' +
+          'data: [DONE]\n\n',
+      );
+    for (const recover of [true, false]) {
+      const client = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(verdict())
+        .mockResolvedValueOnce(truncated())
+        .mockResolvedValueOnce(recover ? result() : truncated());
+      if (recover) client.mockResolvedValueOnce(verdict());
+      const onText = vi.fn();
+      const provider = hostedProvider(
+        { ...config, model: 'openai/gpt-oss-120b', groqFree: true },
+        client,
+      );
+      const outcome = provider.generate({ messages, signal: signal(), onText, detailed: true });
+      if (recover) {
+        await expect(outcome).resolves.toEqual({ text: 'One half' });
+        expect(onText).toHaveBeenCalledExactlyOnceWith('One half');
+        expect(client).toHaveBeenCalledTimes(4);
+      } else {
+        await expect(outcome).rejects.toThrow('reached its answer limit');
+        expect(onText).not.toHaveBeenCalled();
+        expect(await provider.probe?.()).toBe('unknown');
+        expect(client).toHaveBeenCalledTimes(3);
+      }
+      expect(JSON.parse(String(client.mock.calls[1][1]?.body)).max_completion_tokens).toBe(1350);
+      expect(JSON.parse(String(client.mock.calls[2][1]?.body)).max_completion_tokens).toBe(1550);
+    }
+  });
+
   it('uses Groq for both moderation checks and rejects malformed verdicts', async () => {
     const verdict = (content: string) =>
       Response.json({
