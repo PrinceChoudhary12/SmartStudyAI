@@ -2245,7 +2245,7 @@ describe('self-service private account data', () => {
         email: user.email,
         createdAt: createdAt.toISOString(),
         educationProfile: null,
-      aiAdultSelfAttestedAt: null,
+        aiAdultSelfAttestedAt: null,
       });
       expect(new Date(exportedAt).toISOString()).toBe(exportedAt);
       expect(scope).toBe('private-study-account');
