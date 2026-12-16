@@ -1,6 +1,7 @@
 import { Router, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
+import { comparePassword } from '../lib/auth.js';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 import {
@@ -117,7 +118,23 @@ function hostedTarget(provider: Provider) {
   return `${provider.destination} · ${provider.model} · processing notice v2`;
 }
 
-function hostedEligible(userId: string) {
+function ownerPilotAccount(userId: string) {
+  return (
+    aiConfig.AI_GROQ_OWNER_PILOT === 'yes' &&
+    aiConfig.AI_HOSTED_ACCOUNT_IDS.length === 1 &&
+    aiConfig.AI_HOSTED_ACCOUNT_IDS[0] === userId
+  );
+}
+
+async function hostedEligible(userId: string) {
+  if (aiConfig.AI_GROQ_OWNER_PILOT === 'yes') {
+    if (!ownerPilotAccount(userId)) return false;
+    const owner = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { aiAdultSelfAttestedAt: true },
+    });
+    return Boolean(owner?.aiAdultSelfAttestedAt);
+  }
   return (
     aiConfig.AI_HOSTED_ACCOUNT_IDS.includes(userId) &&
     (aiConfig.AI_GROQ_EVALUATION === 'yes' ||
@@ -125,9 +142,45 @@ function hostedEligible(userId: string) {
   );
 }
 
+const adultAttestationInput = z
+  .object({ adult: z.literal(true), password: z.string().min(8).max(128) })
+  .strict();
+
+assistantRouter.post(
+  '/assistant/eligibility',
+  rateLimit({
+    keyGenerator: (req) => req.user!.id,
+    limit: 6,
+    windowMs: 15 * 60_000,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { success: false, message: 'Too many confirmations. Try again later.' },
+  }),
+  async (req, res) => {
+    const userId = req.user!.id;
+    if (!ownerPilotAccount(userId) || getAiProvider()?.mode !== 'compatible')
+      return fail(res, 403, 'The owner pilot is unavailable for this account.');
+    const input = adultAttestationInput.safeParse(req.body);
+    if (!input.success)
+      return fail(res, 400, 'Confirm you are 18 or older and enter your password.');
+    const owner = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { passwordHash: true },
+    });
+    if (!owner || !(await comparePassword(input.data.password, owner.passwordHash)))
+      return fail(res, 403, 'Password confirmation failed.');
+    await prisma.user.updateMany({
+      where: { id: userId, passwordHash: owner.passwordHash, aiAdultSelfAttestedAt: null },
+      data: { aiAdultSelfAttestedAt: new Date() },
+    });
+    if (!(await hostedEligible(userId))) return fail(res, 403, 'Confirm your account again.');
+    return ok(res, null);
+  },
+);
+
 assistantRouter.get('/assistant/status', async (req, res) => {
   const provider = getAiProvider();
-  const eligible = provider?.mode !== 'compatible' || hostedEligible(req.user!.id);
+  const eligible = provider?.mode !== 'compatible' || (await hostedEligible(req.user!.id));
   const now = new Date();
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const usage = await prisma.aiRequest.aggregate({
@@ -139,6 +192,7 @@ assistantRouter.get('/assistant/status', async (req, res) => {
     provider: provider?.mode ?? 'disabled',
     model: eligible ? (provider?.model ?? null) : null,
     eligible,
+    needsAdultAttestation: !eligible && ownerPilotAccount(req.user!.id),
     evaluationPlanner: eligible && aiConfig.AI_GROQ_EVALUATION === 'yes',
     hostedTarget: eligible && provider?.mode === 'compatible' ? hostedTarget(provider) : null,
     health: provider ? ((await provider.probe?.()) ?? 'unknown') : 'disabled',
@@ -380,7 +434,7 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
   if (!conversation) return fail(res, 404, 'Conversation not found.');
   const provider = getAiProvider();
   if (!provider) return fail(res, 503, 'The AI provider is disabled.');
-  if (provider.mode === 'compatible' && !hostedEligible(userId))
+  if (provider.mode === 'compatible' && !(await hostedEligible(userId)))
     return fail(res, 403, 'Hosted AI is limited to approved evaluation accounts.');
   if (
     provider.mode === 'compatible' &&
@@ -543,7 +597,7 @@ assistantRouter.post('/assistant/drafts', async (req, res) => {
     (preferred <= now || preferred.getTime() > now.getTime() + 82 * 86_400_000)
   )
     return fail(res, 400, 'Choose a first session in the next 82 days (UTC).');
-  if (provider.mode === 'compatible' && !hostedEligible(userId))
+  if (provider.mode === 'compatible' && !(await hostedEligible(userId)))
     return fail(res, 403, 'Hosted AI is limited to approved evaluation accounts.');
   if (
     provider.mode === 'compatible' &&

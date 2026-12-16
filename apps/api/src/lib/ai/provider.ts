@@ -95,18 +95,17 @@ export function loadAiConfig(values: NodeJS.ProcessEnv) {
       config.AI_COMPATIBLE_BASE_URL !== 'https://api.groq.com/openai/v1' ||
       config.AI_COMPATIBLE_MODEL !== 'openai/gpt-oss-120b' ||
       config.AI_HOSTED_ACCOUNT_IDS.length !== 1 ||
-      config.AI_HOSTED_VERIFIED_ADULT_IDS.length !== 1 ||
-      config.AI_HOSTED_ACCOUNT_IDS[0] !== config.AI_HOSTED_VERIFIED_ADULT_IDS[0])
+      config.AI_HOSTED_VERIFIED_ADULT_IDS.length !== 0)
   )
-    throw new Error(
-      'The Groq owner pilot requires the approved model and one verified adult account.',
-    );
+    throw new Error('The Groq owner pilot requires the approved model and one owner account.');
   if (
     config.AI_PROVIDER === 'compatible' &&
     (config.AI_HOSTED_APPROVED !== 'yes' ||
       (values.DEPLOYMENT_MODE === 'pilot' && !ownerPilot) ||
       config.AI_HOSTED_ACCOUNT_IDS.length === 0 ||
-      (config.AI_GROQ_EVALUATION !== 'yes' && config.AI_HOSTED_VERIFIED_ADULT_IDS.length === 0) ||
+      (config.AI_GROQ_EVALUATION !== 'yes' &&
+        !ownerPilot &&
+        config.AI_HOSTED_VERIFIED_ADULT_IDS.length === 0) ||
       !config.AI_COMPATIBLE_BASE_URL ||
       !config.AI_COMPATIBLE_MODEL ||
       !config.AI_COMPATIBLE_KEY ||

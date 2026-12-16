@@ -30,6 +30,7 @@ type Status = {
   provider: 'disabled' | 'ollama' | 'test' | 'compatible';
   model: string | null;
   eligible: boolean;
+  needsAdultAttestation?: boolean;
   evaluationPlanner?: boolean;
   health: 'ready' | 'unavailable' | 'unknown' | 'disabled';
   hostedTarget: string | null;
@@ -515,6 +516,7 @@ function suggestedDraft(prompt: string): Kind | undefined {
 export function AIStudyAssistantPage() {
   const [params] = useSearchParams();
   const [status, setStatus] = useState<Status>();
+  const [confirmingAdult, setConfirmingAdult] = useState(false);
   const [chat, setChat] = useState<Chat>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [history, setHistory] = useState<Page<Chat>>({ entries: [], hasMore: false });
@@ -1170,10 +1172,46 @@ export function AIStudyAssistantPage() {
               {error}
             </p>
           )}
-          {status && !status.eligible && (
-            <p className="chat-unavailable">
-              Hosted AI is limited to approved evaluation accounts.
-            </p>
+          {status?.needsAdultAttestation && (
+            <form
+              className="chat-composer"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                const form = event.currentTarget;
+                const fields = new FormData(form);
+                setConfirmingAdult(true);
+                setError('');
+                try {
+                  await request(
+                    '/assistant/eligibility',
+                    json('POST', {
+                      adult: fields.get('adult') === 'on',
+                      password: fields.get('password'),
+                    }),
+                  );
+                  setStatus(await request<Status>('/assistant/status'));
+                } catch (failure) {
+                  setError(failure instanceof Error ? failure.message : 'Confirmation failed.');
+                } finally {
+                  form.reset();
+                  setConfirmingAdult(false);
+                }
+              }}
+            >
+              <label>
+                <input name="adult" type="checkbox" required /> I confirm that I am 18 or older.
+              </label>
+              <label>
+                Confirm your SmartStudy password
+                <input name="password" type="password" autoComplete="current-password" required />
+              </label>
+              <button className="btn" type="submit" disabled={confirmingAdult}>
+                Confirm eligibility
+              </button>
+            </form>
+          )}
+          {status && !status.eligible && !status.needsAdultAttestation && (
+            <p className="chat-unavailable">Hosted AI is limited to approved accounts.</p>
           )}
           {status?.health === 'unavailable' && (
             <p className="chat-unavailable">

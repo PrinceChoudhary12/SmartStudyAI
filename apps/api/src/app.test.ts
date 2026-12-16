@@ -1594,6 +1594,90 @@ describe('V8 assistant', () => {
     }
   });
 
+  it('requires the allowlisted owner to self-attest and confirm their password before separately consenting', async () => {
+    const owner = await user();
+    const visitor = await user();
+    const provider = assistantProviders.fixtureProvider();
+    const generate = vi.fn(provider.generate);
+    const destination = 'Groq inference and moderation';
+    vi.spyOn(assistantProviders, 'getAiProvider').mockReturnValue({
+      ...provider,
+      mode: 'compatible',
+      destination,
+      generate,
+    });
+    const config = assistantProviders.aiConfig;
+    const originalMode = config.AI_GROQ_OWNER_PILOT;
+    const originalAccounts = config.AI_HOSTED_ACCOUNT_IDS;
+    const status = (cookie: string) =>
+      request(app).get('/api/assistant/status').set('Cookie', cookie);
+    const confirm = (cookie: string, adult: boolean, password: string) =>
+      request(app)
+        .post('/api/assistant/eligibility')
+        .set('Cookie', cookie)
+        .send({ adult, password });
+    try {
+      config.AI_GROQ_OWNER_PILOT = 'yes';
+      config.AI_HOSTED_ACCOUNT_IDS = [owner.id];
+      expect((await status(owner.cookie)).body.data).toMatchObject({
+        eligible: false,
+        needsAdultAttestation: true,
+      });
+      expect((await status(visitor.cookie)).body.data).toMatchObject({
+        eligible: false,
+        needsAdultAttestation: false,
+      });
+      expect((await confirm(visitor.cookie, true, 'fixture-password')).status).toBe(403);
+      expect((await confirm(owner.cookie, false, 'fixture-password')).status).toBe(400);
+      expect((await confirm(owner.cookie, true, 'wrong-password')).status).toBe(403);
+      const chat = await request(app)
+        .post('/api/assistant/conversations')
+        .set('Cookie', owner.cookie)
+        .send({ title: 'Owner pilot fixture' });
+      const send = (extra: object = {}) =>
+        request(app)
+          .post(`/api/assistant/conversations/${chat.body.data.id}/messages`)
+          .set('Cookie', owner.cookie)
+          .send({ requestKey: randomUUID(), prompt: 'Explain fractions', ...extra });
+      const consent = {
+        allowHosted: true,
+        hostedTarget: `${destination} · ${provider.model} · processing notice v2`,
+      };
+      expect((await send(consent)).status).toBe(403);
+      expect(
+        (
+          await request(app)
+            .post('/api/assistant/drafts')
+            .set('Cookie', owner.cookie)
+            .send({
+              ...consent,
+              requestKey: randomUUID(),
+              kind: 'quiz',
+              count: 1,
+              prompt: 'Fractions',
+            })
+        ).status,
+      ).toBe(403);
+      expect((await confirm(owner.cookie, true, 'fixture-password')).status).toBe(200);
+      expect((await status(owner.cookie)).body.data).toMatchObject({
+        eligible: true,
+        needsAdultAttestation: false,
+      });
+      expect((await send()).status).toBe(403);
+      expect(generate).not.toHaveBeenCalled();
+      expect((await send(consent)).status).toBe(200);
+      expect(generate).toHaveBeenCalledTimes(1);
+      const saved = await prisma.user.findUniqueOrThrow({ where: { id: owner.id } });
+      expect(saved.aiAdultSelfAttestedAt).toBeInstanceOf(Date);
+      expect((await confirm(owner.cookie, true, 'fixture-password')).status).toBe(200);
+      const repeated = await prisma.user.findUniqueOrThrow({ where: { id: owner.id } });
+      expect(repeated.aiAdultSelfAttestedAt).toEqual(saved.aiAdultSelfAttestedAt);
+    } finally {
+      config.AI_GROQ_OWNER_PILOT = originalMode;
+      config.AI_HOSTED_ACCOUNT_IDS = originalAccounts;
+    }
+  });
+
   it('reports disabled, provider failure, and daily limit without saving failed turns', async () => {
     const owner = await user();
     const provider = vi.spyOn(assistantProviders, 'getAiProvider').mockReturnValue(null);
@@ -2163,6 +2247,7 @@ describe('self-service private account data', () => {
         email: user.email,
         createdAt: createdAt.toISOString(),
         educationProfile: null,
+      aiAdultSelfAttestedAt: null,
       });
       expect(new Date(exportedAt).toISOString()).toBe(exportedAt);
       expect(scope).toBe('private-study-account');

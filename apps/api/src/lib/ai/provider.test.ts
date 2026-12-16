@@ -182,7 +182,7 @@ describe('hosted assistant safety', () => {
     expect(loadAiConfig({ ...env, AI_HOSTED_APPROVED: 'yes' }).AI_PROVIDER).toBe('compatible');
   });
 
-  it('requires one matching verified adult account in an explicitly approved production pilot', () => {
+  it('requires one allowlisted owner account in an explicitly approved production pilot', () => {
     const env = {
       NODE_ENV: 'production',
       DEPLOYMENT_MODE: 'pilot',
@@ -194,7 +194,6 @@ describe('hosted assistant safety', () => {
       AI_COMPATIBLE_MODEL: 'openai/gpt-oss-120b',
       AI_COMPATIBLE_KEY: 'test-inference-key',
       AI_HOSTED_ACCOUNT_IDS: 'owner',
-      AI_HOSTED_VERIFIED_ADULT_IDS: 'owner',
     };
     expect(loadAiConfig(env).AI_GROQ_OWNER_PILOT).toBe('yes');
     for (const invalid of [
@@ -205,7 +204,7 @@ describe('hosted assistant safety', () => {
       { COMMUNITY_ENABLED: 'true' },
       { AI_HOSTED_ACCOUNT_IDS: 'owner,other' },
       { AI_HOSTED_VERIFIED_ADULT_IDS: 'other' },
-      { AI_HOSTED_VERIFIED_ADULT_IDS: '' },
+      { AI_HOSTED_ACCOUNT_IDS: '' },
       { AI_COMPATIBLE_MODEL: 'openai/gpt-oss-20b' },
     ]) {
       expect(() => loadAiConfig({ ...env, ...invalid })).toThrow();

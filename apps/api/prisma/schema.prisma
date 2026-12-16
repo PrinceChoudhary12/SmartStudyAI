@@ -8,6 +8,8 @@ datasource db {
 }
 
 model User {
+  aiAdultSelfAttestedAt DateTime?
+
   operatorAccount            OperatorAccount?
   sessionVersion             Int                         @default(0)
   communityProfile           CommunityProfile?

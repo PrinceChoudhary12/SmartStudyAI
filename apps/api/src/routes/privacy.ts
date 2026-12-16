@@ -47,7 +47,13 @@ privacyRouter.post(
         async (tx) => {
           const account = await tx.user.findUnique({
             where: { id: userId },
-            select: { name: true, email: true, createdAt: true, educationProfile: true },
+            select: {
+              name: true,
+              email: true,
+              createdAt: true,
+              educationProfile: true,
+              aiAdultSelfAttestedAt: true,
+            },
           });
           requireCondition(account);
           const entries = await Promise.all([
