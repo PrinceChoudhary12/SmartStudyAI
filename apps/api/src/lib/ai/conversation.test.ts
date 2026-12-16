@@ -9,6 +9,8 @@ describe('conversation language, verified references, and history', () => {
     ['Mujhe ye kaise samjhao, kya karna hai?', 'Hinglish'],
     ['पानी का तापमान क्या है? Answer in English.', 'English'],
     ['Tell me about a Hinglish dictionary', 'auto'],
+    ['Tussi mainu eh kiven daso?', 'Punjabi'],
+    ['Mujhe btao ye kaese karna hai', 'Hinglish'],
   ])('uses language cues from %s', (prompt, language) => {
     expect(resolveReplyLanguage(prompt)).toBe(language);
   });
@@ -56,5 +58,8 @@ describe('conversation language, verified references, and history', () => {
       new TextEncoder().encode(kept.map((item) => item.content).join('')).length,
     ).toBeLessThanOrEqual(4800);
     expect(kept[0].content).not.toContain('�');
+    const hosted = boundedHistory([...pair, ...pair], 800);
+    expect(hosted.map(({ role }) => role)).toEqual(['user', 'assistant']);
+    expect(Buffer.byteLength(hosted.map(({ content }) => content).join('\n'))).toBeLessThan(800);
   });
 });

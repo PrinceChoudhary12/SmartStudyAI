@@ -34,10 +34,20 @@ export function resolveReplyLanguage(
   if (/\bhinglish\s*(?:[.!?]|$)/i.test(message)) return 'Hinglish';
   const script = scriptLanguages.find(([pattern]) => pattern.test(message));
   if (script) return script[1];
+  const punjabiTokens = message
+    .toLowerCase()
+    .match(
+      /\b(?:tusi|tussi|mainu|menu|kiwen|kiven|das[s]?o|samjhao|nu|naal|chahidi|hunda|hund[ei]|karo)\b/g,
+    );
+  if (
+    new Set(punjabiTokens ?? []).size >= 3 &&
+    /\b(?:tusi|tussi|mainu|kiwen|kiven|das[s]?o)\b/i.test(message)
+  )
+    return 'Punjabi';
   const tokens = message
     .toLowerCase()
     .match(
-      /\b(?:kya|kaise|kyun|mein|batao|bataye|samjhao|samjhaiye|kitna|kitne|hai|hain|mujhe|ka|aur)\b/g,
+      /\b(?:kya|kaise|kaese|kaisy|kyun|kyu|mein|batao|btao|bataye|samjhao|samjhaiye|kitna|kitne|hai|hain|mujhe|ka|aur)\b/g,
     );
   if (new Set(tokens ?? []).size >= 3) return 'Hinglish';
   return 'auto';
@@ -49,7 +59,7 @@ export function languageInstruction(language: ReplyLanguage) {
   if (language === 'Hinglish')
     return 'Reply in natural Hinglish, using Hindi grammar and words in Latin script mixed with common English technical terms. Do not switch to an English-only answer.';
   if (language === 'Punjabi')
-    return 'Reply in natural Punjabi using Gurmukhi for Gurmukhi prompts. Preserve code and proper names.';
+    return 'Reply in natural Punjabi using Gurmukhi for Gurmukhi prompts and natural Roman Punjabi for Roman Punjabi prompts. Preserve code and proper names.';
   if (language === 'Hindi')
     return 'Reply in Hindi using Devanagari. Preserve code and proper names.';
   return `Reply in ${language}. Preserve code and proper names.`;
@@ -69,17 +79,20 @@ function clipUtf8(text: string, budget: number) {
 }
 
 // Read complete user/assistant pairs, newest first, and present them chronologically.
-export function boundedHistory(newest: { role: 'assistant' | 'user'; text: string }[]): Message[] {
+export function boundedHistory(
+  newest: { role: 'assistant' | 'user'; text: string }[],
+  budget = 4800,
+): Message[] {
   const result: Message[] = [];
-  let remaining = 4800;
-  for (let index = 0; index + 1 < newest.length && remaining >= 800; index += 2) {
+  let remaining = budget;
+  for (let index = 0; index + 1 < newest.length && remaining >= 200; index += 2) {
     const reply = newest[index];
     const question = newest[index + 1];
     if (reply.role !== 'assistant' || question.role !== 'user') break;
-    const limit = Math.min(1200, Math.floor(remaining / 2));
+    const limit = Math.min(1200, Math.floor((remaining - 2) / 2));
     const user = clipUtf8(question.text, limit);
     const assistant = clipUtf8(reply.text, limit);
-    remaining -= encoder.encode(user).length + encoder.encode(assistant).length;
+    remaining -= encoder.encode(user).length + encoder.encode(assistant).length + 2;
     result.unshift({ role: 'user', content: user }, { role: 'assistant', content: assistant });
   }
   return result;

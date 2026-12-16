@@ -368,6 +368,14 @@ const tutor = [
   'Protect minors, avoid targeted abuse, and handle medical, legal and financial topics as general information with appropriate limits.',
 ].join(' ');
 
+const conversationGuidance = [
+  'Lead with the answer. Match depth to the question or the requested length: short for simple questions, complete for complex ones.',
+  'Use recent turns to resolve references, informal wording and typos. If the intent is reasonably clear, proceed. Ask one clarifying question only when the answer materially depends on it.',
+  'Correct mistaken premises respectfully. Use practical examples, calculations, or working code when helpful. State material assumptions and check arithmetic and code behavior.',
+  'Use headings only for useful structure, tables for comparisons, and code fences with a language label. No generic introductions, repeated summaries, or unsupported claims.',
+  'Use natural language and the script the user chose. Match Roman Punjabi or Hinglish when requested. Do not expose private reasoning.',
+].join(' ');
+
 function cancellation(res: Response) {
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -476,13 +484,20 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
       : undefined;
   const mode =
     input.data.mode === 'chat' ? '' : ` Prefer a study-oriented ${input.data.mode} response.`;
+  const hostedGroq =
+    provider.mode === 'compatible' &&
+    (aiConfig.AI_GROQ_EVALUATION === 'yes' || aiConfig.AI_GROQ_OWNER_PILOT === 'yes');
+  const userContent = hostedGroq
+    ? input.data.prompt
+    : JSON.stringify({ prompt: input.data.prompt, reference: context });
+  const historyBudget = hostedGroq ? 4200 - Buffer.byteLength(userContent) : undefined;
   const messages: Message[] = [
     {
       role: 'system',
-      content: `${tutor} ${languageInstruction(requestedLanguage)}${mode}${input.data.style === 'guided' ? '' : ` Prefer a ${input.data.style} response.`}`,
+      content: `${tutor} ${conversationGuidance} ${languageInstruction(requestedLanguage)}${mode}${input.data.style === 'guided' ? '' : ` Prefer a ${input.data.style} response.`}`,
     },
-    ...boundedHistory(conversationHistory),
-    { role: 'user', content: JSON.stringify({ prompt: input.data.prompt, reference: context }) },
+    ...boundedHistory(conversationHistory, historyBudget),
+    { role: 'user', content: userContent },
   ];
   return callProvider(
     res,

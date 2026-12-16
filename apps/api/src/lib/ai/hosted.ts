@@ -249,6 +249,9 @@ export function hostedProvider(
           record('ready');
           return { text };
         }
+        const prompt = messages.at(-1)?.content ?? '';
+        const concise =
+          /\b(?:in one sentence|one sentence only|just the answer|briefly|tl;dr)\b/i.test(prompt);
         const response = await client(`${config.base}/chat/completions`, {
           method: 'POST',
           redirect: 'error',
@@ -259,7 +262,15 @@ export function hostedProvider(
             messages,
             stream: true,
             ...(config.groqFree && { reasoning_effort: gptOss ? 'low' : 'none' }),
-            max_tokens: config.groqFree ? (gptOss ? 620 : 280) : draft ? 2500 : 1000,
+            max_tokens: config.groqFree
+              ? gptOss
+                ? concise
+                  ? 420
+                  : 900
+                : 280
+              : draft
+                ? 2500
+                : 1000,
             ...(draft && {
               response_format: { type: 'json_object' },
               messages: [

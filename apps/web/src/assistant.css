@@ -278,3 +278,38 @@
   overflow-x: auto;
   padding-block: 0.5rem;
 }
+
+.ai-markdown blockquote {
+  margin: 0.75rem 0;
+  padding-inline-start: 0.9rem;
+  border-inline-start: 3px solid var(--border);
+}
+
+.ai-markdown hr {
+  border: 0;
+  border-block-start: 1px solid var(--border);
+  margin: 1rem 0;
+}
+
+.ai-markdown a {
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  overflow-wrap: anywhere;
+}
+
+.chat-code .hljs-keyword,
+.chat-code .hljs-built_in {
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+}
+
+.chat-code .hljs-string,
+.chat-code .hljs-number,
+.chat-code .hljs-literal {
+  font-style: italic;
+}
+
+.chat-code .hljs-comment {
+  opacity: 0.82;
+}

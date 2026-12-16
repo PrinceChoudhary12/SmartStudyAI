@@ -604,7 +604,7 @@ test('assistant drawer, stopped stream and Markdown remain safe on mobile', asyn
   await expect(text).toHaveValue('Check safe Markdown');
   await page.unrouteAll({ behavior: 'wait' });
   const markdown =
-    '<custom-element>Literal markup</custom-element>\n- First\n- Second\n```python\nreturn 1\n```\n\\[\\frac{1}{2}\\]';
+    '<custom-element>Literal markup</custom-element>\n\n- First\n- Second\n\n> **Important** and *emphasis*.\n\n| Tool | Use |\n| --- | --- |\n| Git | History |\n\n---\n\n[Groq docs](https://console.groq.com/docs/) and [unsafe](javascript:alert%281%29)\n\n```python\nreturn 1\n```\n\n\\[\\frac{1}{2}\\]';
   await page.route(/\/assistant\/conversations\/[^/?]+\?page=1$/, (route) =>
     route.fulfill({
       json: {
@@ -639,6 +639,15 @@ test('assistant drawer, stopped stream and Markdown remain safe on mobile', asyn
   ).toBeVisible();
   await expect(reply.locator('custom-element')).toHaveCount(0);
   await expect(reply.getByRole('listitem')).toHaveCount(2);
+  await expect(reply.getByRole('table')).toBeVisible();
+  await expect(reply.locator('blockquote em')).toHaveText('emphasis');
+  await expect(reply.getByRole('separator')).toBeVisible();
+  await expect(reply.getByRole('link', { name: 'Groq docs' })).toHaveAttribute(
+    'href',
+    'https://console.groq.com/docs/',
+  );
+  await expect(reply.getByRole('link', { name: 'unsafe' })).toHaveCount(0);
+  await expect(reply.locator('.hljs-keyword')).toHaveText('return');
   await expect(reply.getByRole('button', { name: 'Copy code' })).toBeVisible();
   await expect(reply.locator('math mfrac')).toHaveCount(1);
   for (const color of ['dark', 'light']) {
