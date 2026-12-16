@@ -52,7 +52,9 @@ export function loadEnvironment(values: NodeJS.ProcessEnv) {
     }
     if (
       config.COMMUNITY_ENABLED === 'true' ||
-      (values.AI_PROVIDER && values.AI_PROVIDER !== 'disabled')
+      (values.AI_PROVIDER &&
+        values.AI_PROVIDER !== 'disabled' &&
+        !(values.AI_PROVIDER === 'compatible' && values.AI_GROQ_OWNER_PILOT === 'yes'))
     ) {
       throw new Error('Pilot mode requires AI and community to stay disabled.');
     }

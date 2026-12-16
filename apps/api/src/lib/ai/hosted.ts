@@ -73,12 +73,13 @@ export function hostedProvider(
     model: string;
     key: string;
     moderationKey?: string;
-    groqEvaluation?: boolean;
+    groqFree?: boolean;
   },
   client: typeof fetch = fetch,
 ): Provider {
+  const gptOss = config.groqFree && config.model === 'openai/gpt-oss-120b';
   async function check(input: string, signal: AbortSignal) {
-    if (config.groqEvaluation) {
+    if (config.groqFree) {
       if (Buffer.byteLength(input) > 4200) {
         throw new ProviderPolicyError('This text exceeds the evaluation safety review limit.');
       }
@@ -152,7 +153,7 @@ export function hostedProvider(
   }
   return {
     mode: 'compatible',
-    destination: config.groqEvaluation
+    destination: config.groqFree
       ? 'Groq inference and moderation'
       : config.base.includes('groq.com')
         ? 'Groq inference and OpenAI moderation'
@@ -162,7 +163,7 @@ export function hostedProvider(
     model: config.model,
     async generate(options) {
       const { messages, signal, draft, onText } = options;
-      let retryAvailable = config.groqEvaluation === true;
+      let retryAvailable = config.groqFree === true;
       async function withRetry<T>(operation: () => Promise<T>): Promise<T> {
         signal.throwIfAborted();
         try {
@@ -180,13 +181,11 @@ export function hostedProvider(
           try {
             await check(
               text,
-              config.groqEvaluation
-                ? AbortSignal.any([signal, AbortSignal.timeout(12_000)])
-                : signal,
+              config.groqFree ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : signal,
             );
           } catch (error) {
             if (
-              config.groqEvaluation &&
+              config.groqFree &&
               error instanceof Error &&
               error.name === 'TimeoutError' &&
               !signal.aborted
@@ -209,7 +208,7 @@ export function hostedProvider(
             'Remove credentials and private keys before using the hosted assistant.',
           );
         await requestModeration(input);
-        if (config.groqEvaluation && draft) {
+        if (config.groqFree && draft) {
           const text = await withRetry(async () => {
             const response = await client(`${config.base}/chat/completions`, {
               method: 'POST',
@@ -222,8 +221,8 @@ export function hostedProvider(
               body: JSON.stringify({
                 model: config.model,
                 messages,
-                reasoning_effort: 'none',
-                max_completion_tokens: 750,
+                reasoning_effort: gptOss ? 'low' : 'none',
+                max_completion_tokens: gptOss ? 1024 : 750,
                 response_format: {
                   type: 'json_schema',
                   json_schema: {
@@ -259,8 +258,8 @@ export function hostedProvider(
             model: config.model,
             messages,
             stream: true,
-            ...(config.groqEvaluation && { reasoning_effort: 'none' }),
-            max_tokens: config.groqEvaluation ? (draft ? 550 : 280) : draft ? 2500 : 1000,
+            ...(config.groqFree && { reasoning_effort: gptOss ? 'low' : 'none' }),
+            max_tokens: config.groqFree ? (gptOss ? 620 : 280) : draft ? 2500 : 1000,
             ...(draft && {
               response_format: { type: 'json_object' },
               messages: [
@@ -273,7 +272,7 @@ export function hostedProvider(
             }),
           }),
         });
-        if (config.groqEvaluation && !response.ok)
+        if (config.groqFree && !response.ok)
           await checkGroqResponse(response, 'Hosted model unavailable');
         if (!response.ok || !response.body) {
           await response.body?.cancel();
@@ -317,7 +316,7 @@ export function hostedProvider(
           reader.releaseLock();
         }
         if (!finished || !ended || !text.trim()) throw new Error('Hosted response incomplete');
-        const answer = config.groqEvaluation
+        const answer = config.groqFree
           ? conversationProse(text, messages.at(-1)?.content ?? '')
           : text.trim();
         await requestModeration(answer);

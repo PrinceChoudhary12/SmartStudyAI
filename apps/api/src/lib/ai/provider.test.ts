@@ -182,6 +182,36 @@ describe('hosted assistant safety', () => {
     expect(loadAiConfig({ ...env, AI_HOSTED_APPROVED: 'yes' }).AI_PROVIDER).toBe('compatible');
   });
 
+  it('requires one matching verified adult account in an explicitly approved production pilot', () => {
+    const env = {
+      NODE_ENV: 'production',
+      DEPLOYMENT_MODE: 'pilot',
+      COMMUNITY_ENABLED: 'false',
+      AI_PROVIDER: 'compatible',
+      AI_GROQ_OWNER_PILOT: 'yes',
+      AI_HOSTED_APPROVED: 'yes',
+      AI_COMPATIBLE_BASE_URL: 'https://api.groq.com/openai/v1',
+      AI_COMPATIBLE_MODEL: 'openai/gpt-oss-120b',
+      AI_COMPATIBLE_KEY: 'test-inference-key',
+      AI_HOSTED_ACCOUNT_IDS: 'owner',
+      AI_HOSTED_VERIFIED_ADULT_IDS: 'owner',
+    };
+    expect(loadAiConfig(env).AI_GROQ_OWNER_PILOT).toBe('yes');
+    for (const invalid of [
+      { NODE_ENV: 'test' },
+      { AI_GROQ_OWNER_PILOT: 'no' },
+      { AI_GROQ_EVALUATION: 'yes' },
+      { AI_HOSTED_APPROVED: 'no' },
+      { COMMUNITY_ENABLED: 'true' },
+      { AI_HOSTED_ACCOUNT_IDS: 'owner,other' },
+      { AI_HOSTED_VERIFIED_ADULT_IDS: 'other' },
+      { AI_HOSTED_VERIFIED_ADULT_IDS: '' },
+      { AI_COMPATIBLE_MODEL: 'openai/gpt-oss-20b' },
+    ]) {
+      expect(() => loadAiConfig({ ...env, ...invalid })).toThrow();
+    }
+  });
+
   it('uses Groq for both moderation checks and rejects malformed verdicts', async () => {
     const verdict = (content: string) =>
       Response.json({
@@ -195,7 +225,7 @@ describe('hosted assistant safety', () => {
       .mockResolvedValueOnce(verdict('{"flagged":"false"}'));
     const onText = vi.fn();
     await expect(
-      hostedProvider({ ...config, groqEvaluation: true }, client).generate({
+      hostedProvider({ ...config, groqFree: true }, client).generate({
         messages,
         signal: signal(),
         onText,
@@ -226,7 +256,7 @@ describe('hosted assistant safety', () => {
       .mockResolvedValueOnce(result())
       .mockResolvedValueOnce(valid());
     await expect(
-      hostedProvider({ ...config, groqEvaluation: true }, transport).generate({
+      hostedProvider({ ...config, groqFree: true }, transport).generate({
         messages,
         signal: signal(),
       }),
@@ -235,7 +265,7 @@ describe('hosted assistant safety', () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(new Response(null, { status: 429 }));
     await expect(
-      hostedProvider({ ...config, groqEvaluation: true }, limited).generate({
+      hostedProvider({ ...config, groqFree: true }, limited).generate({
         messages,
         signal: signal(),
       }),

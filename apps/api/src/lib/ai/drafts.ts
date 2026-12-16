@@ -89,6 +89,9 @@ export function scheduleDraft(raw: unknown, first: Date, deadlines: Date[]) {
 const normalized = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
 const unique = (values: string[]) => new Set(values.map(normalized)).size === values.length;
 
+const statedQuizAnswer = (explanation: string) =>
+  explanation.match(/(?:^|\n|[.!?]\s+)Answer:[ \t]*([^\n]+)$/i)?.[1]?.trim();
+
 export function resolveHostedQuiz(input: unknown) {
   const parsed = generatedHostedQuiz.safeParse(input);
   if (!parsed.success) return null;
@@ -96,7 +99,7 @@ export function resolveHostedQuiz(input: unknown) {
     const correctIndex = item.options.findIndex(
       (option) => normalized(option) === normalized(correctAnswer),
     );
-    const stated = item.explanation.match(/(?:^|\n)Answer:\s*([^\n]+)$/i)?.[1]?.trim();
+    const stated = statedQuizAnswer(item.explanation);
     return correctIndex >= 0 && stated && normalized(stated) === normalized(correctAnswer)
       ? { ...item, correctIndex }
       : null;

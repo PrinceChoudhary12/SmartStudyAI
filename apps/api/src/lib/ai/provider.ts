@@ -33,6 +33,7 @@ const configSchema = z.object({
     .regex(/^[a-zA-Z0-9_./:-]{1,100}$/)
     .optional(),
   AI_COMPATIBLE_KEY: z.string().min(10).optional(),
+  AI_GROQ_OWNER_PILOT: z.enum(['yes', 'no']).default('no'),
   AI_GROQ_EVALUATION: z.enum(['yes', 'no']).default('no'),
   AI_MODERATION_KEY: z.string().min(10).optional(),
   AI_HOSTED_ACCOUNT_IDS: z
@@ -82,16 +83,34 @@ export function loadAiConfig(values: NodeJS.ProcessEnv) {
       'Groq evaluation requires the pinned model, a loopback API and a dedicated loopback test database.',
     );
   }
+  const ownerPilot = config.AI_GROQ_OWNER_PILOT === 'yes';
+  if (
+    ownerPilot &&
+    (values.NODE_ENV !== 'production' ||
+      (values.APP_ENV ?? values.NODE_ENV) !== 'production' ||
+      values.DEPLOYMENT_MODE !== 'pilot' ||
+      values.COMMUNITY_ENABLED !== 'false' ||
+      config.AI_GROQ_EVALUATION !== 'no' ||
+      config.AI_PROVIDER !== 'compatible' ||
+      config.AI_COMPATIBLE_BASE_URL !== 'https://api.groq.com/openai/v1' ||
+      config.AI_COMPATIBLE_MODEL !== 'openai/gpt-oss-120b' ||
+      config.AI_HOSTED_ACCOUNT_IDS.length !== 1 ||
+      config.AI_HOSTED_VERIFIED_ADULT_IDS.length !== 1 ||
+      config.AI_HOSTED_ACCOUNT_IDS[0] !== config.AI_HOSTED_VERIFIED_ADULT_IDS[0])
+  )
+    throw new Error(
+      'The Groq owner pilot requires the approved model and one verified adult account.',
+    );
   if (
     config.AI_PROVIDER === 'compatible' &&
     (config.AI_HOSTED_APPROVED !== 'yes' ||
-      values.DEPLOYMENT_MODE === 'pilot' ||
+      (values.DEPLOYMENT_MODE === 'pilot' && !ownerPilot) ||
       config.AI_HOSTED_ACCOUNT_IDS.length === 0 ||
       (config.AI_GROQ_EVALUATION !== 'yes' && config.AI_HOSTED_VERIFIED_ADULT_IDS.length === 0) ||
       !config.AI_COMPATIBLE_BASE_URL ||
       !config.AI_COMPATIBLE_MODEL ||
       !config.AI_COMPATIBLE_KEY ||
-      (config.AI_GROQ_EVALUATION !== 'yes' && !config.AI_MODERATION_KEY))
+      (config.AI_GROQ_EVALUATION !== 'yes' && !ownerPilot && !config.AI_MODERATION_KEY))
   )
     throw new Error(
       'Hosted AI requires explicit operator approval, an allowlisted provider, and moderation credentials.',
@@ -254,7 +273,8 @@ const configuredProvider: Provider | null =
             model: aiConfig.AI_COMPATIBLE_MODEL!,
             key: aiConfig.AI_COMPATIBLE_KEY!,
             moderationKey: aiConfig.AI_MODERATION_KEY,
-            groqEvaluation: aiConfig.AI_GROQ_EVALUATION === 'yes',
+            groqFree:
+              aiConfig.AI_GROQ_EVALUATION === 'yes' || aiConfig.AI_GROQ_OWNER_PILOT === 'yes',
           })
         : null;
 

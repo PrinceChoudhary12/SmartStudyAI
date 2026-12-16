@@ -21,6 +21,14 @@ it('derives the option index from text and rejects mismatched explanations and m
   ).toMatchObject({ correctIndex: 0 });
 });
 
+it('accepts a matching final inline answer from the hosted model', () => {
+  const payload = generated('3/4', '3/4');
+  payload.items[0].explanation = 'Divide both terms by six. Answer: 3/4';
+  expect(validateDraft('quiz', resolveHostedQuiz(payload), 1)?.items[0].correctIndex).toBe(0);
+  payload.items[0].explanation = 'Divide both terms by six. Answer: 2/3';
+  expect(resolveHostedQuiz(payload)).toBeNull();
+});
+
 it('checks supported integer arithmetic while preserving other subjects for review', () => {
   const payload = (question: string) => ({
     title: 'Practice',

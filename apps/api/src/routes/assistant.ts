@@ -580,7 +580,7 @@ assistantRouter.post('/assistant/drafts', async (req, res) => {
   const hostedQuiz =
     options.kind === 'quiz' &&
     provider.mode === 'compatible' &&
-    aiConfig.AI_GROQ_EVALUATION === 'yes';
+    (aiConfig.AI_GROQ_EVALUATION === 'yes' || aiConfig.AI_GROQ_OWNER_PILOT === 'yes');
   const quizInstructions = hostedQuiz
     ? 'For quizzes, solve each question first. Set correctAnswer to the exact option text and end the explanation on a separate line with Answer: followed by that same option text.'
     : 'For quiz choices, correctIndex is zero based.';
