@@ -49,6 +49,24 @@ const completion = z.object({
     .max(1),
 });
 
+export function conversationProse(text: string, prompt: string) {
+  if (/\bjson\b/i.test(prompt)) return text.trim();
+  const body = text.trim();
+  const candidate = body.match(/^```json\s+(.*?)\s*```$/is)?.[1] ?? body;
+  if (!candidate.startsWith('{')) return body;
+  try {
+    const parsed: unknown = JSON.parse(candidate);
+    const wrapper = z.record(z.string(), z.string().trim().min(1)).safeParse(parsed);
+    if (!wrapper.success) return body;
+    const entries = Object.entries(wrapper.data);
+    if (entries.length !== 1) return body;
+    const [[key, value]] = entries;
+    return /^(answer|response|text)$/i.test(key) ? value : body;
+  } catch {
+    return body;
+  }
+}
+
 export function hostedProvider(
   config: {
     base: string;
@@ -299,12 +317,15 @@ export function hostedProvider(
           reader.releaseLock();
         }
         if (!finished || !ended || !text.trim()) throw new Error('Hosted response incomplete');
-        await requestModeration(text);
+        const answer = config.groqEvaluation
+          ? conversationProse(text, messages.at(-1)?.content ?? '')
+          : text.trim();
+        await requestModeration(answer);
         signal.throwIfAborted();
         // Hold hosted output until classification succeeds.
-        onText?.(text.trim());
+        onText?.(answer);
         record('ready');
-        return { text: text.trim() };
+        return { text: answer };
       } catch (error) {
         if (!(error instanceof ProviderPolicyError) && !signal.aborted) record('unavailable');
         throw error;
