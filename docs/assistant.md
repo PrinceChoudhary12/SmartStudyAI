@@ -18,6 +18,18 @@ Reviewed December 15, 2026. Free capacity and model benchmarks do not establish 
 
 Use Ollama for synthetic local development. Groq is the first candidate for a separate adult-only, synthetic cloud evaluation if account eligibility, zero-overage controls, the moderation arrangement, and data handling are confirmed. Cloudflare is a secondary candidate if a suitable card-free model, license, moderation, and retention policy can be approved. There is no verified $0 public student deployment option in this review.
 
+## Hosted activation decision
+
+The public pilot serves students, and the hosted assistant currently requires an explicit allowlist of verified adult staging accounts. GroqCloud Free is the first candidate for an isolated adult evaluation. The existing OpenAI-compatible adapter can stream from Groq, but evaluates the input and complete output through a separately configured OpenAI moderation endpoint before showing hosted text. A Groq key alone cannot run that stack. The pilot mode rejects hosted activation.
+
+Google excludes applications directed toward or likely to be used by under-18s and requires paid service for clients available in the EEA, Switzerland, or the UK. OpenRouter requires age 18 and adds provider-specific data handling, model availability, and quota considerations. Its published free allowance is 50 attempts per day and 20 per minute. Groq requires adults for Cloud Services and permits application integrations subject to its terms and each model's policies. Free inference and an upgrade that requires a payment method make it suitable to investigate for adult evaluation. None of these findings establish an eligible school-facing production deployment.
+
+Groq offers a separate safeguard model. Its published Free quota is three requests per minute, 100 per day, and 2,000 tokens per minute. If used for both input and output, the daily request quota allows at most 50 fully moderated generations before token limits or failed requests reduce capacity. Verify the actual account limits, allowed model IDs, retention controls, and no paid fallback before any trial. A single-vendor moderation adapter would require an evaluated moderation policy and a consent update. Preserve fail-closed output checks, provider allowlisting, private chat isolation, and backend-only credentials.
+
+Before requesting deployment approval, run the real-provider smoke and multilingual evaluation with synthetic English, Hindi, Hinglish, and Punjabi prompts. Review code, math, everyday conversation, safety classification and language matching across follow-ups. Measure time to first visible text and full latency separately because output moderation delays display. Exercise cancellation, regeneration, and quota exhaustion. Verify each existing draft generator separately. The current hosted route excludes planner generation and sensitive study context, which need separate scope and privacy review before enabling them.
+
+[Gemini terms](https://aistudio.google.com/docs/terms) · [Groq service terms](https://console.groq.com/docs/legal/services-agreement) · [Groq moderation](https://console.groq.com/docs/content-moderation) · [Groq limits](https://console.groq.com/docs/rate-limits) · [OpenRouter terms](https://openrouter.ai/terms) · [OpenRouter free models](https://openrouter.ai/collections/free-models)
+
 ## Run the local provider
 
 Install Ollama on the host running the API. Start it with local-cloud access disabled and keep port 11434 on loopback.
