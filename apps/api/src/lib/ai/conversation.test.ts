@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   boundedHistory,
   conversationGrounding,
+  followUpInstruction,
   languageInstruction,
   referenceAnswer,
   resolveReplyLanguage,
@@ -75,6 +76,14 @@ describe('conversation language, verified references, and history', () => {
     expect(hosted.map(({ role }) => role)).toEqual(['user', 'assistant']);
     expect(Buffer.byteLength(hosted.map(({ content }) => content).join('\n'))).toBeLessThan(800);
   });
+});
+
+it('anchors an ambiguous follow-up to the previous turn only when that turn is available', () => {
+  expect(followUpInstruction('Give another example with the same pizza', true)).toContain(
+    'worked quantities',
+  );
+  expect(followUpInstruction('Give another example with the same pizza', false)).toBe('');
+  expect(followUpInstruction('Explain Newton’s second law', true)).toBe('');
 });
 
 describe('targeted conversation grounding', () => {

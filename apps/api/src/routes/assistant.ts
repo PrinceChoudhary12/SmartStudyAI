@@ -24,6 +24,7 @@ import {
 import {
   boundedHistory,
   conversationGrounding,
+  followUpInstruction,
   groqModerationTextBytes,
   languageInstruction,
   referenceAnswer,
@@ -504,12 +505,14 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
   const factContext = grounding.facts
     ? ' Verified context when relevant to the user question: ' + grounding.facts
     : '';
+  const recent = boundedHistory(conversationHistory, historyBudget);
+  const followUp = followUpInstruction(input.data.prompt, recent.length > 0);
   const messages: Message[] = [
     {
       role: 'system',
-      content: `${tutor} ${conversationGuidance} ${languageInstruction(requestedLanguage, input.data.prompt)}${mode}${input.data.style === 'guided' ? '' : ` Prefer a ${input.data.style} response.`}${factContext}`,
+      content: `${tutor} ${conversationGuidance} ${languageInstruction(requestedLanguage, input.data.prompt)}${mode}${input.data.style === 'guided' ? '' : ` Prefer a ${input.data.style} response.`}${factContext} ${followUp}`,
     },
-    ...boundedHistory(conversationHistory, historyBudget),
+    ...recent,
     { role: 'user', content: userContent },
   ];
   return callProvider(

@@ -74,6 +74,17 @@ export function languageInstruction(language: ReplyLanguage, prompt = '') {
   return `Reply in ${language}. Preserve code and proper names.`;
 }
 
+export function followUpInstruction(prompt: string, hasRecentTurns: boolean) {
+  if (
+    !hasRecentTurns ||
+    !/\b(?:same (?:one|example|\w+)|another example|explain (?:this|that|it)|what about (?:this|that)|continue)\b/i.test(
+      prompt,
+    )
+  )
+    return '';
+  return 'This is a follow-up. Resolve the reference from the latest relevant turn. Carry forward its subject, constraints and worked quantities unless the user explicitly changes them. For an equivalent example, keep the original value and show why the new representation is equal.';
+}
+
 export const groqModerationTextBytes = 4200;
 
 const encoder = new TextEncoder();

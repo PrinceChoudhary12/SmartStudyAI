@@ -150,8 +150,11 @@ for (const fixture of cases) {
       fixture.prompt,
     );
     const detailed = variant.name === 'after' && fixture.detailed;
+    const followUp =
+      variant.language.followUpInstruction?.(fixture.prompt, Boolean(fixture.history?.length)) ??
+      '';
     const messages = [
-      { role: 'system', content: variant.system + ' ' + language + facts },
+      { role: 'system', content: variant.system + ' ' + language + facts + ' ' + followUp },
       ...(fixture.history ?? []),
       { role: 'user', content: fixture.prompt },
     ];
