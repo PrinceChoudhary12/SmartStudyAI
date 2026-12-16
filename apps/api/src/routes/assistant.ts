@@ -128,6 +128,7 @@ assistantRouter.get('/assistant/status', async (req, res) => {
     provider: provider?.mode ?? 'disabled',
     model: eligible ? (provider?.model ?? null) : null,
     eligible,
+    evaluationPlanner: eligible && aiConfig.AI_GROQ_EVALUATION === 'yes',
     hostedTarget: eligible && provider?.mode === 'compatible' ? hostedTarget(provider) : null,
     health: provider ? ((await provider.probe?.()) ?? 'unknown') : 'disabled',
     used: usage._count._all,
@@ -539,7 +540,7 @@ assistantRouter.post('/assistant/drafts', async (req, res) => {
       options.noteId ||
       options.material ||
       options.subjectId ||
-      options.kind === 'plan')
+      (options.kind === 'plan' && aiConfig.AI_GROQ_EVALUATION !== 'yes'))
   )
     return fail(res, 422, 'Academic context, attachments and planner drafts require local AI.');
   let context: Awaited<ReturnType<typeof makeContext>>;
@@ -573,7 +574,7 @@ assistantRouter.post('/assistant/drafts', async (req, res) => {
         language: options.language,
         now: new Date().toISOString(),
         availableMinutes: options.availableMinutes,
-        existingDueTimes: prior,
+        existingDueTimes: provider.mode === 'compatible' ? [] : prior,
       }),
     },
   ];

@@ -30,6 +30,7 @@ type Status = {
   provider: 'disabled' | 'ollama' | 'test' | 'compatible';
   model: string | null;
   eligible: boolean;
+  evaluationPlanner?: boolean;
   health: 'ready' | 'unavailable' | 'unknown' | 'disabled';
   hostedTarget: string | null;
   used: number;
@@ -726,7 +727,8 @@ export function AIStudyAssistantPage() {
     let streamed = false;
     try {
       if (kind) {
-        if (hosted && kind === 'plan') throw new Error('Planner drafts require local AI.');
+        if (hosted && kind === 'plan' && !status?.evaluationPlanner)
+          throw new Error('Planner drafts require local AI.');
         const requested = Number(
           question.match(/\b(\d{1,2})(?:\s+|[-–])(?:day|question|quiz|card|mcq|flashcard)/i)?.[1] ??
             3,
@@ -1329,7 +1331,9 @@ export function AIStudyAssistantPage() {
                           <option value="">Automatic</option>
                           <option value="quiz">Quiz</option>
                           <option value="flashcards">Flashcards</option>
-                          {!hosted && <option value="plan">Study plan</option>}
+                          {(!hosted || status?.evaluationPlanner) && (
+                            <option value="plan">Study plan</option>
+                          )}
                         </select>
                       </label>
                       {!hosted && (

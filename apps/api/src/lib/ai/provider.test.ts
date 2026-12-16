@@ -181,6 +181,34 @@ describe('hosted assistant safety', () => {
     expect(loadAiConfig({ ...env, AI_HOSTED_APPROVED: 'yes' }).AI_PROVIDER).toBe('compatible');
   });
 
+  it('uses Groq for both moderation checks and rejects malformed verdicts', async () => {
+    const verdict = (content: string) =>
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content } }],
+      });
+    const client = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(verdict('{"flagged":false}'))
+      .mockResolvedValueOnce(result())
+      .mockResolvedValueOnce(verdict('{"flagged":"false"}'));
+    const onText = vi.fn();
+    await expect(
+      hostedProvider({ ...config, groqEvaluation: true }, client).generate({
+        messages,
+        signal: signal(),
+        onText,
+      }),
+    ).rejects.toThrow();
+    expect(onText).not.toHaveBeenCalled();
+    expect(
+      client.mock.calls.map(([url, init]) => [url, JSON.parse(String(init?.body)).model]),
+    ).toEqual([
+      [`${config.base}/chat/completions`, 'openai/gpt-oss-safeguard-20b'],
+      [`${config.base}/chat/completions`, config.model],
+      [`${config.base}/chat/completions`, 'openai/gpt-oss-safeguard-20b'],
+    ]);
+  });
+
   it('checks untrusted user input before inference and withholds flagged output', async () => {
     const denied = vi.fn<typeof fetch>().mockResolvedValueOnce(flagged());
     await expect(

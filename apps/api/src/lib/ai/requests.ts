@@ -46,6 +46,18 @@ export async function reserveRequest(userId: string, requestKey: string, provide
         429,
         'The assistant is busy. Try again after the current request ends.',
       );
+    if (aiConfig.AI_GROQ_EVALUATION === 'yes') {
+      const recent = await tx.aiRequest.findFirst({
+        where: { createdAt: { gt: new Date(now.getTime() - 60_000) } },
+        select: { id: true },
+      });
+      if (recent || globalSpent >= 20) {
+        throw new AiRequestError(
+          429,
+          'Groq evaluation quota reached. Allow one minute between requests and at most 20 daily.',
+        );
+      }
+    }
     return tx.aiRequest.create({
       data: {
         userId,

@@ -33,6 +33,7 @@ const configSchema = z.object({
     .regex(/^[a-zA-Z0-9_./:-]{1,100}$/)
     .optional(),
   AI_COMPATIBLE_KEY: z.string().min(10).optional(),
+  AI_GROQ_EVALUATION: z.enum(['yes', 'no']).default('no'),
   AI_MODERATION_KEY: z.string().min(10).optional(),
   AI_HOSTED_ACCOUNT_IDS: z
     .string()
@@ -56,6 +57,21 @@ export function loadAiConfig(values: NodeJS.ProcessEnv) {
   if (config.AI_PROVIDER === 'test' && values.NODE_ENV !== 'test')
     throw new Error('The fixture AI provider requires NODE_ENV=test.');
   if (
+    config.AI_GROQ_EVALUATION === 'yes' &&
+    (values.NODE_ENV === 'production' ||
+      values.BIND_HOST === '0.0.0.0' ||
+      !/^postgres(?:ql)?:\/\/[^/]*@(?:127\.0\.0\.1|localhost)(?::[0-9]+)?\/[A-Za-z0-9_-]+_test(?:\?|$)/.test(
+        values.DATABASE_URL ?? '',
+      ) ||
+      config.AI_PROVIDER !== 'compatible' ||
+      config.AI_COMPATIBLE_BASE_URL !== 'https://api.groq.com/openai/v1' ||
+      config.AI_COMPATIBLE_MODEL !== 'qwen/qwen3.8-27b')
+  ) {
+    throw new Error(
+      'Groq evaluation requires the pinned model, a loopback API and a dedicated loopback test database.',
+    );
+  }
+  if (
     config.AI_PROVIDER === 'compatible' &&
     (config.AI_HOSTED_APPROVED !== 'yes' ||
       values.DEPLOYMENT_MODE === 'pilot' ||
@@ -63,7 +79,7 @@ export function loadAiConfig(values: NodeJS.ProcessEnv) {
       !config.AI_COMPATIBLE_BASE_URL ||
       !config.AI_COMPATIBLE_MODEL ||
       !config.AI_COMPATIBLE_KEY ||
-      !config.AI_MODERATION_KEY)
+      (config.AI_GROQ_EVALUATION !== 'yes' && !config.AI_MODERATION_KEY))
   )
     throw new Error(
       'Hosted AI requires explicit operator approval, an allowlisted provider, and moderation credentials.',
@@ -225,7 +241,8 @@ const configuredProvider: Provider | null =
             base: aiConfig.AI_COMPATIBLE_BASE_URL!,
             model: aiConfig.AI_COMPATIBLE_MODEL!,
             key: aiConfig.AI_COMPATIBLE_KEY!,
-            moderationKey: aiConfig.AI_MODERATION_KEY!,
+            moderationKey: aiConfig.AI_MODERATION_KEY,
+            groqEvaluation: aiConfig.AI_GROQ_EVALUATION === 'yes',
           })
         : null;
 
