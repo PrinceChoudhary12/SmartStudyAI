@@ -163,7 +163,7 @@ for (const fixture of cases) {
       signal: AbortSignal.timeout(25000),
       body: JSON.stringify({
         model: 'openai/gpt-oss-120b',
-        reasoning_effort: !concise && detailed ? 'medium' : 'low',
+        reasoning_effort: 'low',
         max_completion_tokens: concise ? 420 : detailed ? 1100 : 900,
         messages,
       }),

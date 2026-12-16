@@ -271,7 +271,7 @@ export function hostedProvider(
             stream: true,
             ...(gptOss
               ? {
-                  reasoning_effort: !concise && detailed ? 'medium' : 'low',
+                  reasoning_effort: 'low',
                   max_completion_tokens: concise ? 420 : detailed ? 1100 : 900,
                 }
               : { max_tokens: config.groqFree ? 280 : draft ? 2500 : 1000 }),
