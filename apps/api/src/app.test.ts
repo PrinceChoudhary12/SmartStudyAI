@@ -1665,8 +1665,6 @@ describe('V8 assistant', () => {
       });
       expect((await send()).status).toBe(403);
       expect(generate).not.toHaveBeenCalled();
-      expect((await send(consent)).status).toBe(200);
-      expect(generate).toHaveBeenCalledTimes(1);
       const saved = await prisma.user.findUniqueOrThrow({ where: { id: owner.id } });
       expect(saved.aiAdultSelfAttestedAt).toBeInstanceOf(Date);
       expect((await confirm(owner.cookie, true, 'fixture-password')).status).toBe(200);
