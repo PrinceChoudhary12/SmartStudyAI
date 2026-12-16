@@ -23,6 +23,7 @@ import {
 } from '../lib/ai/drafts.js';
 import {
   boundedHistory,
+  groqModerationTextBytes,
   languageInstruction,
   referenceAnswer,
   replyLanguages,
@@ -372,6 +373,7 @@ const conversationGuidance = [
   'Lead with the answer. Match depth to the question or the requested length: short for simple questions, complete for complex ones.',
   'Use recent turns to resolve references, informal wording and typos. If the intent is reasonably clear, proceed. Ask one clarifying question only when the answer materially depends on it.',
   'Correct mistaken premises respectfully. Use practical examples, calculations, or working code when helpful. State material assumptions and check arithmetic and code behavior.',
+  'For short factual explanations, state the main cause and explain its effect. Leave out uncertain secondary causes and claims that do not answer the question.',
   'Use headings only for useful structure, tables for comparisons, and code fences with a language label. No generic introductions, repeated summaries, or unsupported claims.',
   'Use natural language and the script the user chose. Match Roman Punjabi or Hinglish when requested. Do not expose private reasoning.',
 ].join(' ');
@@ -490,7 +492,9 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
   const userContent = hostedGroq
     ? input.data.prompt
     : JSON.stringify({ prompt: input.data.prompt, reference: context });
-  const historyBudget = hostedGroq ? 4200 - Buffer.byteLength(userContent) : undefined;
+  const historyBudget = hostedGroq
+    ? groqModerationTextBytes - Buffer.byteLength(userContent)
+    : undefined;
   const messages: Message[] = [
     {
       role: 'system',

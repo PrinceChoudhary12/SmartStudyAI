@@ -1,3 +1,4 @@
+import { groqModerationTextBytes } from './conversation.js';
 import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
 import type { Provider, ProviderHealth } from './provider.js';
@@ -80,7 +81,7 @@ export function hostedProvider(
   const gptOss = config.groqFree && config.model === 'openai/gpt-oss-120b';
   async function check(input: string, signal: AbortSignal) {
     if (config.groqFree) {
-      if (Buffer.byteLength(input) > 4200) {
+      if (Buffer.byteLength(input) > groqModerationTextBytes) {
         throw new ProviderPolicyError('This text exceeds the evaluation safety review limit.');
       }
       const response = await client('https://api.groq.com/openai/v1/chat/completions', {

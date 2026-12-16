@@ -59,11 +59,16 @@ export function languageInstruction(language: ReplyLanguage) {
   if (language === 'Hinglish')
     return 'Reply in natural Hinglish, using Hindi grammar and words in Latin script mixed with common English technical terms. Do not switch to an English-only answer.';
   if (language === 'Punjabi')
-    return 'Reply in natural Punjabi using Gurmukhi for Gurmukhi prompts and natural Roman Punjabi for Roman Punjabi prompts. Preserve code and proper names.';
+    return (
+      'Reply in natural Punjabi using Gurmukhi for Gurmukhi prompts and natural Roman Punjabi for Roman Punjabi prompts. ' +
+      'Read the whole sentence in Punjabi before interpreting words that resemble English: paude or podhe are plants, roshni is light, and naal means with. Preserve code and proper names.'
+    );
   if (language === 'Hindi')
     return 'Reply in Hindi using Devanagari. Preserve code and proper names.';
   return `Reply in ${language}. Preserve code and proper names.`;
 }
+
+export const groqModerationTextBytes = 4200;
 
 const encoder = new TextEncoder();
 
