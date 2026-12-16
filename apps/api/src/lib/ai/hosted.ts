@@ -1,8 +1,40 @@
+import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
 import type { Provider, ProviderHealth } from './provider.js';
 
 export class ProviderPolicyError extends Error {
   readonly status = 422;
+}
+
+export class ProviderQuotaError extends Error {
+  readonly status = 429;
+}
+
+class RetryableHostedError extends Error {}
+
+const groqVerdict = z.object({ flagged: z.boolean() }).strict();
+const completeMessage = z.object({
+  choices: z
+    .array(
+      z.object({
+        finish_reason: z.literal('stop'),
+        message: z.object({ content: z.string().min(1).max(20_000) }),
+      }),
+    )
+    .length(1),
+});
+
+async function checkGroqResponse(response: Response, phase: string) {
+  if (response.ok) return;
+  const invalidJson =
+    response.status === 400 &&
+    (await response.json().catch(() => null))?.error?.code === 'json_validate_failed';
+  await response.body?.cancel().catch(() => undefined);
+  if (response.status === 429)
+    throw new ProviderQuotaError('Groq’s free quota is temporarily exhausted. Try again later.');
+  if (invalidJson || [502, 503, 504].includes(response.status))
+    throw new RetryableHostedError(phase);
+  throw new Error(phase);
 }
 
 const classification = z.object({ results: z.array(z.object({ flagged: z.boolean() })).length(1) });
@@ -41,7 +73,19 @@ export function hostedProvider(
           model: 'openai/gpt-oss-safeguard-20b',
           max_completion_tokens: 480,
           reasoning_effort: 'low',
-          response_format: { type: 'json_object' },
+          response_format: {
+            type: 'json_schema',
+            json_schema: {
+              name: 'safety_verdict',
+              strict: false,
+              schema: {
+                type: 'object',
+                properties: { flagged: { type: 'boolean' } },
+                required: ['flagged'],
+                additionalProperties: false,
+              },
+            },
+          },
           messages: [
             {
               role: 'system',
@@ -52,30 +96,16 @@ export function hostedProvider(
           ],
         }),
       });
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error('Safety service unavailable');
+      await checkGroqResponse(response, 'Safety service unavailable');
+      let verdict;
+      try {
+        const result = completeMessage.parse(await response.json());
+        verdict = groqVerdict.parse(JSON.parse(result.choices[0].message.content));
+      } catch {
+        throw new RetryableHostedError('Invalid safety verdict');
       }
-      const result = z
-        .object({
-          choices: z
-            .array(
-              z.object({
-                finish_reason: z.literal('stop'),
-                message: z.object({ content: z.string().max(512) }),
-              }),
-            )
-            .length(1),
-        })
-        .parse(await response.json());
-      if (
-        z
-          .object({ flagged: z.boolean() })
-          .strict()
-          .parse(JSON.parse(result.choices[0].message.content)).flagged
-      ) {
+      if (verdict.flagged)
         throw new ProviderPolicyError('The safety check blocked this request or response.');
-      }
       return;
     }
 
@@ -114,20 +144,94 @@ export function hostedProvider(
     model: config.model,
     async generate(options) {
       const { messages, signal, draft, onText } = options;
+      let retryAvailable = config.groqEvaluation === true;
+      async function withRetry<T>(operation: () => Promise<T>): Promise<T> {
+        signal.throwIfAborted();
+        try {
+          return await operation();
+        } catch (error) {
+          if (!retryAvailable || !(error instanceof RetryableHostedError)) throw error;
+          retryAvailable = false;
+          // Two normal moderation requests and at most one retry fit the Free RPM budget.
+          await pause(350, undefined, { signal });
+          return operation();
+        }
+      }
+      const requestModeration = (text: string) =>
+        withRetry(async () => {
+          try {
+            await check(
+              text,
+              config.groqEvaluation
+                ? AbortSignal.any([signal, AbortSignal.timeout(12_000)])
+                : signal,
+            );
+          } catch (error) {
+            if (
+              config.groqEvaluation &&
+              error instanceof Error &&
+              error.name === 'TimeoutError' &&
+              !signal.aborted
+            )
+              throw new RetryableHostedError('Safety review timed out');
+            throw error;
+          }
+        });
       try {
         const input = messages
           .filter(({ role }) => role !== 'system')
           .map(({ content }) => content)
           .join('\n');
         if (
-          /(?:-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:sk-|ghp_|github_pat_)[A-Za-z0-9_-]{20,})/.test(
+          /(?:-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:sk-|gsk_|ghp_|github_pat_)[A-Za-z0-9_-]{20,})/.test(
             input,
           )
         )
           throw new ProviderPolicyError(
             'Remove credentials and private keys before using the hosted assistant.',
           );
-        await check(input, signal);
+        await requestModeration(input);
+        if (config.groqEvaluation && draft) {
+          const text = await withRetry(async () => {
+            const response = await client(`${config.base}/chat/completions`, {
+              method: 'POST',
+              redirect: 'error',
+              signal,
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${config.key}`,
+              },
+              body: JSON.stringify({
+                model: config.model,
+                messages,
+                reasoning_effort: 'none',
+                max_completion_tokens: 750,
+                response_format: {
+                  type: 'json_schema',
+                  json_schema: {
+                    name: 'study_draft',
+                    strict: false,
+                    schema: draft.schema,
+                  },
+                },
+              }),
+            });
+            await checkGroqResponse(response, 'Draft generation unavailable');
+            try {
+              const result = completeMessage.parse(await response.json());
+              const candidate = result.choices[0].message.content.trim();
+              const parsed: unknown = JSON.parse(candidate);
+              if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+              return candidate;
+            } catch {
+              throw new RetryableHostedError('Incomplete draft response');
+            }
+          });
+          await requestModeration(text);
+          signal.throwIfAborted();
+          record('ready');
+          return { text };
+        }
         const response = await client(`${config.base}/chat/completions`, {
           method: 'POST',
           redirect: 'error',
@@ -137,6 +241,7 @@ export function hostedProvider(
             model: config.model,
             messages,
             stream: true,
+            ...(config.groqEvaluation && { reasoning_effort: 'none' }),
             max_tokens: config.groqEvaluation ? (draft ? 550 : 280) : draft ? 2500 : 1000,
             ...(draft && {
               response_format: { type: 'json_object' },
@@ -150,6 +255,8 @@ export function hostedProvider(
             }),
           }),
         });
+        if (config.groqEvaluation && !response.ok)
+          await checkGroqResponse(response, 'Hosted model unavailable');
         if (!response.ok || !response.body) {
           await response.body?.cancel();
           throw new Error('Hosted model unavailable');
@@ -192,7 +299,8 @@ export function hostedProvider(
           reader.releaseLock();
         }
         if (!finished || !ended || !text.trim()) throw new Error('Hosted response incomplete');
-        await check(text, signal);
+        await requestModeration(text);
+        signal.throwIfAborted();
         // Hold hosted output until classification succeeds.
         onText?.(text.trim());
         record('ready');

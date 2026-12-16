@@ -1554,17 +1554,27 @@ describe('V8 assistant', () => {
         .set('Cookie', account.cookie)
         .send({ requestKey: randomUUID(), prompt: 'Explain fractions', ...extra });
     const original = assistantProviders.aiConfig.AI_HOSTED_ACCOUNT_IDS;
+    const verified = assistantProviders.aiConfig.AI_HOSTED_VERIFIED_ADULT_IDS;
     try {
       assistantProviders.aiConfig.AI_HOSTED_ACCOUNT_IDS = [];
       expect(
         (
           await send({
             allowHosted: true,
-            hostedTarget: `${destination} · approved-evaluation-model`,
+            hostedTarget: `${destination} · approved-evaluation-model · processing notice v2`,
           })
         ).status,
       ).toBe(403);
       assistantProviders.aiConfig.AI_HOSTED_ACCOUNT_IDS = [account.id];
+      expect(
+        (
+          await send({
+            allowHosted: true,
+            hostedTarget: `${destination} · approved-evaluation-model · processing notice v2`,
+          })
+        ).status,
+      ).toBe(403);
+      assistantProviders.aiConfig.AI_HOSTED_VERIFIED_ADULT_IDS = [account.id];
       expect((await send({ allowHosted: true, hostedTarget: 'previous provider' })).status).toBe(
         403,
       );
@@ -1572,7 +1582,7 @@ describe('V8 assistant', () => {
         (
           await send({
             allowHosted: true,
-            hostedTarget: `${destination} · approved-evaluation-model`,
+            hostedTarget: `${destination} · approved-evaluation-model · processing notice v2`,
             includeContext: true,
           })
         ).status,
@@ -1580,6 +1590,7 @@ describe('V8 assistant', () => {
       expect(generate).not.toHaveBeenCalled();
     } finally {
       assistantProviders.aiConfig.AI_HOSTED_ACCOUNT_IDS = original;
+      assistantProviders.aiConfig.AI_HOSTED_VERIFIED_ADULT_IDS = verified;
     }
   });
 

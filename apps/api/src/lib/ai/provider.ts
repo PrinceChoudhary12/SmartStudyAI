@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { hostedProvider } from './hosted.js';
-export { ProviderPolicyError } from './hosted.js';
+export { ProviderPolicyError, ProviderQuotaError } from './hosted.js';
 
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 type Draft = { kind: 'quiz' | 'flashcards' | 'plan'; count: number; schema: object };
@@ -46,6 +46,17 @@ const configSchema = z.object({
         .filter(Boolean),
     )
     .pipe(z.array(z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)).max(40)),
+  AI_HOSTED_VERIFIED_ADULT_IDS: z
+    .string()
+    .max(4096)
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)).max(40)),
   AI_HOSTED_APPROVED: z.enum(['yes', 'no']).default('no'),
   AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(60_000),
   AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(1000).default(100),
@@ -76,6 +87,7 @@ export function loadAiConfig(values: NodeJS.ProcessEnv) {
     (config.AI_HOSTED_APPROVED !== 'yes' ||
       values.DEPLOYMENT_MODE === 'pilot' ||
       config.AI_HOSTED_ACCOUNT_IDS.length === 0 ||
+      (config.AI_GROQ_EVALUATION !== 'yes' && config.AI_HOSTED_VERIFIED_ADULT_IDS.length === 0) ||
       !config.AI_COMPATIBLE_BASE_URL ||
       !config.AI_COMPATIBLE_MODEL ||
       !config.AI_COMPATIBLE_KEY ||

@@ -173,6 +173,7 @@ describe('hosted assistant safety', () => {
       AI_COMPATIBLE_KEY: config.key,
       AI_MODERATION_KEY: config.moderationKey,
       AI_HOSTED_ACCOUNT_IDS: 'fixture-adult-account',
+      AI_HOSTED_VERIFIED_ADULT_IDS: 'fixture-adult-account',
     };
     expect(() => loadAiConfig(env)).toThrow();
     expect(() =>
@@ -190,6 +191,7 @@ describe('hosted assistant safety', () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(verdict('{"flagged":false}'))
       .mockResolvedValueOnce(result())
+      .mockResolvedValueOnce(verdict('{"flagged":"false"}'))
       .mockResolvedValueOnce(verdict('{"flagged":"false"}'));
     const onText = vi.fn();
     await expect(
@@ -206,7 +208,39 @@ describe('hosted assistant safety', () => {
       [`${config.base}/chat/completions`, 'openai/gpt-oss-safeguard-20b'],
       [`${config.base}/chat/completions`, config.model],
       [`${config.base}/chat/completions`, 'openai/gpt-oss-safeguard-20b'],
+      [`${config.base}/chat/completions`, 'openai/gpt-oss-safeguard-20b'],
     ]);
+  });
+
+  it('recovers one malformed safety verdict and does not retry a quota rejection', async () => {
+    const valid = () =>
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: '{"flagged":false}' } }],
+      });
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ error: { code: 'json_validate_failed' } }, { status: 400 }),
+      )
+      .mockResolvedValueOnce(valid())
+      .mockResolvedValueOnce(result())
+      .mockResolvedValueOnce(valid());
+    await expect(
+      hostedProvider({ ...config, groqEvaluation: true }, transport).generate({
+        messages,
+        signal: signal(),
+      }),
+    ).resolves.toMatchObject({ text: 'One half' });
+    const limited = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await expect(
+      hostedProvider({ ...config, groqEvaluation: true }, limited).generate({
+        messages,
+        signal: signal(),
+      }),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(limited).toHaveBeenCalledTimes(1);
   });
 
   it('checks untrusted user input before inference and withholds flagged output', async () => {

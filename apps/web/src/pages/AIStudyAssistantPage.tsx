@@ -1210,7 +1210,7 @@ export function AIStudyAssistantPage() {
                       )
                     }
                   />{' '}
-                  Allow hosted processing for this session
+                  I consent to hosted processing for this session
                 </label>
               )}
               {attachment && (
