@@ -498,7 +498,7 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
   const messages: Message[] = [
     {
       role: 'system',
-      content: `${tutor} ${conversationGuidance} ${languageInstruction(requestedLanguage)}${mode}${input.data.style === 'guided' ? '' : ` Prefer a ${input.data.style} response.`}`,
+      content: `${tutor} ${conversationGuidance} ${languageInstruction(requestedLanguage, input.data.prompt)}${mode}${input.data.style === 'guided' ? '' : ` Prefer a ${input.data.style} response.`}`,
     },
     ...boundedHistory(conversationHistory, historyBudget),
     { role: 'user', content: userContent },

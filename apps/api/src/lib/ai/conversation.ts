@@ -16,6 +16,18 @@ const scriptLanguages = [
   [/\p{Script=Devanagari}/u, 'Hindi'],
 ] as const;
 
+function hasRomanPunjabiCues(message: string) {
+  const tokens = message
+    .toLowerCase()
+    .match(
+      /\b(?:tusi|tussi|mainu|menu|kiwen|kiven|das[s]?o|samjhao|nu|naal|chahidi|hunda|hund[ei]|karo)\b/g,
+    );
+  return (
+    new Set(tokens ?? []).size >= 3 &&
+    /\b(?:tusi|tussi|mainu|kiwen|kiven|das[s]?o)\b/i.test(message)
+  );
+}
+
 export function resolveReplyLanguage(
   message: string,
   preferred: ReplyLanguage = 'auto',
@@ -34,16 +46,7 @@ export function resolveReplyLanguage(
   if (/\bhinglish\s*(?:[.!?]|$)/i.test(message)) return 'Hinglish';
   const script = scriptLanguages.find(([pattern]) => pattern.test(message));
   if (script) return script[1];
-  const punjabiTokens = message
-    .toLowerCase()
-    .match(
-      /\b(?:tusi|tussi|mainu|menu|kiwen|kiven|das[s]?o|samjhao|nu|naal|chahidi|hunda|hund[ei]|karo)\b/g,
-    );
-  if (
-    new Set(punjabiTokens ?? []).size >= 3 &&
-    /\b(?:tusi|tussi|mainu|kiwen|kiven|das[s]?o)\b/i.test(message)
-  )
-    return 'Punjabi';
+  if (hasRomanPunjabiCues(message)) return 'Punjabi';
   const tokens = message
     .toLowerCase()
     .match(
@@ -53,16 +56,19 @@ export function resolveReplyLanguage(
   return 'auto';
 }
 
-export function languageInstruction(language: ReplyLanguage) {
+export function languageInstruction(language: ReplyLanguage, prompt = '') {
   if (language === 'auto')
     return 'Match the language of the latest question. If ambiguous, use the conversation language.';
   if (language === 'Hinglish')
     return 'Reply in natural Hinglish, using Hindi grammar and words in Latin script mixed with common English technical terms. Do not switch to an English-only answer.';
   if (language === 'Punjabi')
-    return (
-      'Reply in natural Punjabi using Gurmukhi for Gurmukhi prompts and natural Roman Punjabi for Roman Punjabi prompts. ' +
-      'Read the whole sentence in Punjabi before interpreting words that resemble English: paude or podhe are plants, roshni is light, and naal means with. Preserve code and proper names.'
-    );
+    return [
+      /\b(?:roman punjabi|latin script)\b/i.test(prompt) ||
+      (!/\p{Script=Gurmukhi}/u.test(prompt) && hasRomanPunjabiCues(prompt))
+        ? 'Reply in Roman Punjabi, using Latin letters. Do not switch the prose to English or Gurmukhi.'
+        : 'Reply in natural Punjabi in Gurmukhi unless the user explicitly requests another script.',
+      'Interpret the entire sentence as Punjabi: paude or podhe means plants, roshni means light, and naal means with. Preserve code and proper names.',
+    ].join(' ');
   if (language === 'Hindi')
     return 'Reply in Hindi using Devanagari. Preserve code and proper names.';
   return `Reply in ${language}. Preserve code and proper names.`;

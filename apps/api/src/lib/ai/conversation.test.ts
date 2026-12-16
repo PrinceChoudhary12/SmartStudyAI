@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { boundedHistory, referenceAnswer, resolveReplyLanguage } from './conversation.js';
+import {
+  boundedHistory,
+  languageInstruction,
+  referenceAnswer,
+  resolveReplyLanguage,
+} from './conversation.js';
 
 describe('conversation language, verified references, and history', () => {
   it.each([
@@ -13,6 +18,13 @@ describe('conversation language, verified references, and history', () => {
     ['Mujhe btao ye kaese karna hai', 'Hinglish'],
   ])('uses language cues from %s', (prompt, language) => {
     expect(resolveReplyLanguage(prompt)).toBe(language);
+  });
+
+  it('keeps detected Roman Punjabi in Latin script and gives native-script prompts Gurmukhi', () => {
+    expect(languageInstruction('Punjabi', 'Tussi mainu kiven daso?')).toContain(
+      'using Latin letters',
+    );
+    expect(languageInstruction('Punjabi', 'ਤੁਸੀਂ ਮੈਨੂੰ ਦੱਸ ਸਕਦੇ ਹੋ?')).toContain('in Gurmukhi');
   });
 
   it('prefers an explicit response preference and keeps the reference scope narrow', () => {

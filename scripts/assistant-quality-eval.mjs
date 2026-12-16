@@ -131,7 +131,8 @@ for (const fixture of cases) {
     const messages = [
       {
         role: 'system',
-        content: variant.system + ' ' + variant.language.languageInstruction(detected),
+        content:
+          variant.system + ' ' + variant.language.languageInstruction(detected, fixture.prompt),
       },
       ...(fixture.history ?? []),
       {
