@@ -24,7 +24,9 @@ it('derives the option index from text and rejects mismatched explanations and m
 it('accepts a matching final inline answer from the hosted model', () => {
   const payload = generated('3/4', '3/4');
   payload.items[0].explanation = 'Divide both terms by six. Answer: 3/4';
-  expect(validateDraft('quiz', resolveHostedQuiz(payload), 1)?.items[0].correctIndex).toBe(0);
+  expect(validateDraft('quiz', resolveHostedQuiz(payload), 1)?.items[0]).toMatchObject({
+    correctIndex: 0,
+  });
   payload.items[0].explanation = 'Divide both terms by six. Answer: 2/3';
   expect(resolveHostedQuiz(payload)).toBeNull();
 });
