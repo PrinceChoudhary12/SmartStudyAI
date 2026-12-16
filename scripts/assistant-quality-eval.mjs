@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
+import ts from 'typescript';
 
 const route = 'apps/api/src/routes/assistant.ts';
 const baseline = '63ec44ebad7b7949234deb7852c2df1504268cb5';
@@ -16,10 +17,22 @@ function promptBlock(source, name) {
     .filter(Boolean)
     .join(' ');
 }
+const languageSource = 'apps/api/src/lib/ai/conversation.ts';
+async function languageTools(source) {
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  });
+  return import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
+}
+const baselineLanguage = await languageTools(
+  execFileSync('git', ['show', baseline + ':' + languageSource], { encoding: 'utf8' }),
+);
+const currentLanguage = await languageTools(readFileSync(languageSource, 'utf8'));
 const formats = [
-  { name: 'before', system: promptBlock(prior, 'tutor'), tokens: 620 },
+  { name: 'before', language: baselineLanguage, system: promptBlock(prior, 'tutor'), tokens: 620 },
   {
     name: 'after',
+    language: currentLanguage,
     system: [promptBlock(current, 'tutor'), promptBlock(current, 'conversationGuidance')].join(' '),
     tokens: 900,
   },
@@ -114,8 +127,12 @@ for (const fixture of cases) {
   for (const variant of formats) {
     if (!first) await wait(8000);
     first = false;
+    const detected = variant.language.resolveReplyLanguage(fixture.prompt);
     const messages = [
-      { role: 'system', content: variant.system },
+      {
+        role: 'system',
+        content: variant.system + ' ' + variant.language.languageInstruction(detected),
+      },
       ...(fixture.history ?? []),
       {
         role: 'user',
@@ -153,6 +170,7 @@ for (const fixture of cases) {
         id: fixture.id,
         variant: variant.name,
         expected: fixture.expected,
+        detected,
         ms,
         finish,
         tokens: result.usage?.completion_tokens,

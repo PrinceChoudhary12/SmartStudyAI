@@ -168,6 +168,7 @@
 }
 
 .chat-code-toolbar {
+  color: var(--text);
   padding: 0.35rem 0.6rem;
   background: var(--panel-alt);
   font-size: 0.8rem;
@@ -178,6 +179,8 @@
   font-weight: 600;
 }
 .chat-code pre {
+  color: var(--text);
+  background: var(--panel-alt);
   margin: 0;
 }
 
@@ -292,6 +295,8 @@
 }
 
 .ai-markdown a {
+  color: var(--text);
+  background: var(--panel-alt);
   text-decoration: underline;
   text-underline-offset: 0.16em;
   overflow-wrap: anywhere;
@@ -299,6 +304,7 @@
 
 .chat-code .hljs-keyword,
 .chat-code .hljs-built_in {
+  color: var(--text);
   font-weight: 600;
   text-decoration: underline;
   text-decoration-color: var(--border);
@@ -311,5 +317,20 @@
 }
 
 .chat-code .hljs-comment {
-  opacity: 0.82;
+  color: var(--text-muted);
+}
+
+.ai-table table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--text);
+  background: var(--panel-alt);
+}
+
+.ai-table th {
+  background: var(--panel-strong);
+}
+
+.ai-table td {
+  border-block-start: 1px solid var(--border);
 }
