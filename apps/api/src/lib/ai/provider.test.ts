@@ -211,6 +211,39 @@ describe('hosted assistant safety', () => {
     }
   });
 
+  it('moderates the request and the verified reply, including withholding a flagged reply', async () => {
+    const verdict = (flagged: boolean) =>
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ flagged }) } }],
+      });
+    for (const blocked of [false, true]) {
+      const client = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(verdict(false))
+        .mockResolvedValueOnce(verdict(blocked));
+      const onText = vi.fn();
+      const answer = hostedProvider({ ...config, groqFree: true }, client).generate({
+        messages,
+        signal: signal(),
+        onText,
+        verifiedReply: '7 × 8 = **56**.',
+      });
+      if (blocked) {
+        await expect(answer).rejects.toThrow('The safety check blocked');
+        expect(onText).not.toHaveBeenCalled();
+      } else {
+        await expect(answer).resolves.toMatchObject({ text: '7 × 8 = **56**.' });
+        expect(onText).toHaveBeenCalledOnce();
+      }
+      expect(client).toHaveBeenCalledTimes(2);
+      expect(
+        client.mock.calls.every(([, init]) =>
+          String(init?.body).includes('openai/gpt-oss-safeguard-20b'),
+        ),
+      ).toBe(true);
+    }
+  });
+
   it('uses Groq for both moderation checks and rejects malformed verdicts', async () => {
     const verdict = (content: string) =>
       Response.json({

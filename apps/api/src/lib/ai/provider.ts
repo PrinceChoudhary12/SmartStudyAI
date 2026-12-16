@@ -11,6 +11,8 @@ export type GenerateOptions = {
   signal: AbortSignal;
   onText?: (text: string) => void;
   draft?: Draft;
+  verifiedReply?: string;
+  detailed?: boolean;
 };
 export type ProviderHealth = 'ready' | 'unavailable' | 'unknown';
 

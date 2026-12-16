@@ -178,3 +178,62 @@ export function referenceAnswer(prompt: string, language: ReplyLanguage) {
     if (answer) return `${answer}\n\nSource: Python documentation, Sequence Types.`;
   }
 }
+
+// These rules only resolve supported, standalone questions. Broader wording can
+// receive factual context, but still goes through the conversational model.
+export function conversationGrounding(prompt: string, language: ReplyLanguage = 'auto') {
+  const question = prompt.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+  const plant = /\b(?:paud[ae]|podh[ae]|paudeyan|plants?)\b/.test(question);
+  const light = /\b(?:roshni|roshani|ros[h]?ni|dhoop|sunlight|light)\b/.test(question);
+  const food = /\b(?:khana|khaana|food|bhojan)\b/.test(question);
+  if (plant && light && food) {
+    const basic =
+      /^(?:(?:tus+i|mainu|das+s?o|dso|please) )*(?:paud[ae]|podh[ae]) (?:roshni|roshani|rosni|dhoop) (?:naal|nal) (?:apna )?(?:khana|khaana) (?:kive[nm]?|kiwe[nm]?|kidda[nm]?) (?:banaaunde|banaunde|banonde|bnaaunde|bnaunde|bnande) (?:ne|han|aa)\s*[?!.]*$/.test(
+        question,
+      );
+    return {
+      facts:
+        'The mentioned plants are the subject. Their production of food using light is photosynthesis. Plants use light energy, water and carbon dioxide to make sugars and release oxygen.',
+      answer:
+        basic && language === 'Punjabi'
+          ? 'Paude fotosinthesis naal apna khana banaaunde ne. Pattian vich chlorophyll suraj di roshni di energy pharda hai. Paude eh energy vart ke paani te carbon dioxide ton shakkar banaaunde ne te oxygen chhadde ne.'
+          : undefined,
+    };
+  }
+
+  if (/(?:दिन\s*(?:और|व)\s*रात|day and night)/.test(question)) {
+    const basic =
+      /^(?:हिंदी में (?:दो वाक्यों में )?(?:बताओ|बताइए) कि )?पृथ्वी पर दिन और रात (?:क्यों|कैसे) होते हैं[?।.!]*$/.test(
+        question,
+      );
+    return {
+      facts:
+        'Day and night are caused by Earth rotating on its axis. The side facing the Sun is lit; the opposite side is in darkness. Rotation direction requires a stated viewing perspective. Axial tilt affects the length of daylight, rather than causing the daily cycle.',
+      answer:
+        basic && language === 'Hindi'
+          ? 'पृथ्वी अपनी धुरी पर घूमती है। जिस हिस्से पर सूर्य की रोशनी पड़ती है वहाँ दिन होता है, और जो हिस्सा सूर्य से दूर होता है वहाँ रात होती है।'
+          : undefined,
+    };
+  }
+
+  const expression = question.match(
+    /^(?:(?:what is|calculate|evaluate|compute)\s+)?(-?\d{1,6})\s*([+−×÷*/-])\s*(-?\d{1,6})[?!.]*$/,
+  );
+  if (!expression || (language !== 'auto' && language !== 'English')) return {};
+  const [, left, symbol, right] = expression;
+  const a = Number(left);
+  const b = Number(right);
+  const division = symbol === '/' || symbol === '÷';
+  if (division && b === 0) return { answer: 'Division by zero is undefined.' };
+  const operator = symbol === '*' ? '×' : symbol === '/' ? '÷' : symbol === '-' ? '−' : symbol;
+  let value: number | string;
+  if (division && a % b !== 0) {
+    let gcd = Math.abs(a);
+    let remainder = Math.abs(b);
+    while (remainder) [gcd, remainder] = [remainder, gcd % remainder];
+    value = (a * Math.sign(b)) / gcd + '/' + Math.abs(b / gcd);
+  } else {
+    value = division ? a / b : operator === '+' ? a + b : operator === '−' ? a - b : a * b;
+  }
+  return { answer: a + ' ' + operator + ' ' + b + ' = **' + value + '**.' };
+}

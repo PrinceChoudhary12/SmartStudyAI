@@ -23,6 +23,7 @@ import {
 } from '../lib/ai/drafts.js';
 import {
   boundedHistory,
+  conversationGrounding,
   groqModerationTextBytes,
   languageInstruction,
   referenceAnswer,
@@ -489,16 +490,24 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
   const hostedGroq =
     provider.mode === 'compatible' &&
     (aiConfig.AI_GROQ_EVALUATION === 'yes' || aiConfig.AI_GROQ_OWNER_PILOT === 'yes');
+  const grounding = hostedGroq ? conversationGrounding(input.data.prompt, requestedLanguage) : {};
+  const detailed =
+    input.data.style === 'detailed' ||
+    input.data.mode === 'exam' ||
+    /\b(?:step by step|in detail|exam preparation|practice questions)\b/i.test(input.data.prompt);
   const userContent = hostedGroq
     ? input.data.prompt
     : JSON.stringify({ prompt: input.data.prompt, reference: context });
   const historyBudget = hostedGroq
     ? groqModerationTextBytes - Buffer.byteLength(userContent)
     : undefined;
+  const factContext = grounding.facts
+    ? ' Verified context when relevant to the user question: ' + grounding.facts
+    : '';
   const messages: Message[] = [
     {
       role: 'system',
-      content: `${tutor} ${conversationGuidance} ${languageInstruction(requestedLanguage, input.data.prompt)}${mode}${input.data.style === 'guided' ? '' : ` Prefer a ${input.data.style} response.`}`,
+      content: `${tutor} ${conversationGuidance} ${languageInstruction(requestedLanguage, input.data.prompt)}${mode}${input.data.style === 'guided' ? '' : ` Prefer a ${input.data.style} response.`}${factContext}`,
     },
     ...boundedHistory(conversationHistory, historyBudget),
     { role: 'user', content: userContent },
@@ -526,7 +535,13 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
       };
       const output = reference
         ? { text: reference }
-        : await current.generate({ messages, signal, onText });
+        : await current.generate({
+            messages,
+            signal,
+            onText,
+            detailed,
+            verifiedReply: input.data.mode === 'chat' && !detailed ? grounding.answer : undefined,
+          });
       if (!res.headersSent) onText(output.text);
       report(output);
       signal.throwIfAborted();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   boundedHistory,
+  conversationGrounding,
   languageInstruction,
   referenceAnswer,
   resolveReplyLanguage,
@@ -73,5 +74,44 @@ describe('conversation language, verified references, and history', () => {
     const hosted = boundedHistory([...pair, ...pair], 800);
     expect(hosted.map(({ role }) => role)).toEqual(['user', 'assistant']);
     expect(Buffer.byteLength(hosted.map(({ content }) => content).join('\n'))).toBeLessThan(800);
+  });
+});
+
+describe('targeted conversation grounding', () => {
+  it.each([
+    ['Calculate 12345 × 6789', '12345 × 6789 = **83810205**.'],
+    ['15 / -6?', '15 ÷ -6 = **-5/2**.'],
+    ['8 ÷ 0', 'Division by zero is undefined.'],
+  ])('calculates supported expressions exactly: %s', (prompt, answer) => {
+    expect(conversationGrounding(prompt).answer).toBe(answer);
+  });
+
+  it('requires a standalone expression, with science guidance kept separate from direct answers', () => {
+    expect(conversationGrounding('Is 8 ÷ 0 equal to 7?').answer).toBeUndefined();
+    expect(conversationGrounding('Calculate 8 ÷ 2 and explain why').answer).toBeUndefined();
+    expect(conversationGrounding('Why do day and night happen?', 'English').facts).toContain(
+      'rotating',
+    );
+    expect(conversationGrounding('Why do day and night happen?', 'English').answer).toBeUndefined();
+    expect(
+      conversationGrounding(
+        'हिंदी में दो वाक्यों में बताओ कि पृथ्वी पर दिन और रात क्यों होते हैं।',
+        'Hindi',
+      ).answer,
+    ).toContain('अपनी धुरी');
+  });
+
+  it('resolves the verified Roman Punjabi question without redirecting solar-cooking questions', () => {
+    const prompt = 'Tussi mainu daso paude roshni naal apna khana kiven banaaunde ne?';
+    expect(conversationGrounding(prompt, 'Punjabi').answer).toContain('chlorophyll');
+    expect(
+      conversationGrounding('Paude roshni naal apna khana kiven bnaunde ne?', 'Punjabi').answer,
+    ).toContain('shakkar');
+    expect(
+      conversationGrounding('Explain how to cook food with sunlight in a solar oven.'),
+    ).toEqual({});
+    expect(
+      conversationGrounding(prompt + ' Also explain the Calvin cycle.', 'Punjabi').answer,
+    ).toBeUndefined();
   });
 });

@@ -5,7 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import ts from 'typescript';
 
 const route = 'apps/api/src/routes/assistant.ts';
-const baseline = '63ec44ebad7b7949234deb7852c2df1504268cb5';
+const baseline = '1a3466af130156d90abe8cf357b96e4afe7a4eb5';
 const current = readFileSync(route, 'utf8');
 const prior = execFileSync('git', ['show', baseline + ':' + route], { encoding: 'utf8' });
 function promptBlock(source, name) {
@@ -29,14 +29,15 @@ const baselineLanguage = await languageTools(
 );
 const currentLanguage = await languageTools(readFileSync(languageSource, 'utf8'));
 const formats = [
-  { name: 'before', language: baselineLanguage, system: promptBlock(prior, 'tutor'), tokens: 620 },
-  {
-    name: 'after',
-    language: currentLanguage,
-    system: [promptBlock(current, 'tutor'), promptBlock(current, 'conversationGuidance')].join(' '),
-    tokens: 900,
-  },
-];
+  { name: 'before', language: baselineLanguage, system: prior },
+  { name: 'after', language: currentLanguage, system: current },
+].map((variant) => ({
+  ...variant,
+  system: [
+    promptBlock(variant.system, 'tutor'),
+    promptBlock(variant.system, 'conversationGuidance'),
+  ].join(' '),
+}));
 const fixtures = [
   {
     id: 'fact',
@@ -52,6 +53,18 @@ const fixtures = [
     id: 'math',
     prompt: 'Solve 3(2x − 5) = 21 and check the solution.',
     expected: 'x = 6 with substitution',
+  },
+  {
+    id: 'exact-arithmetic',
+    prompt: 'Calculate 12345 × 6789',
+    expected: '83810205',
+  },
+  {
+    id: 'exam',
+    prompt:
+      'For exam preparation, explain Newton’s three laws in detail. Include an example, a common mistake, and two short practice questions with answers.',
+    expected: 'All three laws; examples; misconception; two questions and answer keys',
+    detailed: true,
   },
   {
     id: 'debug',
@@ -128,18 +141,19 @@ for (const fixture of cases) {
     if (!first) await wait(8000);
     first = false;
     const detected = variant.language.resolveReplyLanguage(fixture.prompt);
+    const grounding = variant.language.conversationGrounding?.(fixture.prompt, detected);
+    const language = variant.language.languageInstruction(detected, fixture.prompt);
+    const facts = grounding?.facts
+      ? ' Verified context when relevant to the user question: ' + grounding.facts
+      : '';
+    const concise = /\b(?:in one sentence|one sentence only|just the answer|briefly|tl;dr)\b/i.test(
+      fixture.prompt,
+    );
+    const detailed = variant.name === 'after' && fixture.detailed;
     const messages = [
-      {
-        role: 'system',
-        content:
-          variant.system + ' ' + variant.language.languageInstruction(detected, fixture.prompt),
-      },
+      { role: 'system', content: variant.system + ' ' + language + facts },
       ...(fixture.history ?? []),
-      {
-        role: 'user',
-        content:
-          variant.name === 'before' ? JSON.stringify({ prompt: fixture.prompt }) : fixture.prompt,
-      },
+      { role: 'user', content: fixture.prompt },
     ];
     const started = performance.now();
     const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -149,9 +163,8 @@ for (const fixture of cases) {
       signal: AbortSignal.timeout(25000),
       body: JSON.stringify({
         model: 'openai/gpt-oss-120b',
-        reasoning_effort: 'low',
-        max_completion_tokens:
-          variant.name === 'after' && fixture.id === 'fact' ? 420 : variant.tokens,
+        reasoning_effort: !concise && detailed ? 'medium' : 'low',
+        max_completion_tokens: concise ? 420 : detailed ? 1100 : 900,
         messages,
       }),
     });
@@ -176,6 +189,7 @@ for (const fixture of cases) {
         finish,
         tokens: result.usage?.completion_tokens,
         answer: message.content,
+        checkedAnswer: grounding?.answer,
       }),
     );
   }

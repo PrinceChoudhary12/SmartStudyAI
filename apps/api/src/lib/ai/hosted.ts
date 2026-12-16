@@ -163,7 +163,7 @@ export function hostedProvider(
       lastHealth && lastHealth.expires > Date.now() ? lastHealth.state : 'unknown',
     model: config.model,
     async generate(options) {
-      const { messages, signal, draft, onText } = options;
+      const { messages, signal, draft, onText, verifiedReply, detailed } = options;
       let retryAvailable = config.groqFree === true;
       async function withRetry<T>(operation: () => Promise<T>): Promise<T> {
         signal.throwIfAborted();
@@ -209,6 +209,13 @@ export function hostedProvider(
             'Remove credentials and private keys before using the hosted assistant.',
           );
         await requestModeration(input);
+        if (config.groqFree && !draft && verifiedReply) {
+          await requestModeration(verifiedReply);
+          signal.throwIfAborted();
+          onText?.(verifiedReply);
+          record('ready');
+          return { text: verifiedReply };
+        }
         if (config.groqFree && draft) {
           const text = await withRetry(async () => {
             const response = await client(`${config.base}/chat/completions`, {
@@ -262,16 +269,13 @@ export function hostedProvider(
             model: config.model,
             messages,
             stream: true,
-            ...(config.groqFree && { reasoning_effort: gptOss ? 'low' : 'none' }),
-            max_tokens: config.groqFree
-              ? gptOss
-                ? concise
-                  ? 420
-                  : 900
-                : 280
-              : draft
-                ? 2500
-                : 1000,
+            ...(gptOss
+              ? {
+                  reasoning_effort: !concise && detailed ? 'medium' : 'low',
+                  max_completion_tokens: concise ? 420 : detailed ? 1100 : 900,
+                }
+              : { max_tokens: config.groqFree ? 280 : draft ? 2500 : 1000 }),
+            ...(config.groqFree && !gptOss && { reasoning_effort: 'none' }),
             ...(draft && {
               response_format: { type: 'json_object' },
               messages: [
