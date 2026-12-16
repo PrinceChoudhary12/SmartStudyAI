@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { hostedProvider } from './hosted.js';
-export { ProviderPolicyError } from './hosted.js';
+export { ProviderPolicyError, ProviderQuotaError } from './hosted.js';
 
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 type Draft = { kind: 'quiz' | 'flashcards' | 'plan'; count: number; schema: object };
@@ -33,8 +33,21 @@ const configSchema = z.object({
     .regex(/^[a-zA-Z0-9_./:-]{1,100}$/)
     .optional(),
   AI_COMPATIBLE_KEY: z.string().min(10).optional(),
+  AI_GROQ_OWNER_PILOT: z.enum(['yes', 'no']).default('no'),
+  AI_GROQ_EVALUATION: z.enum(['yes', 'no']).default('no'),
   AI_MODERATION_KEY: z.string().min(10).optional(),
   AI_HOSTED_ACCOUNT_IDS: z
+    .string()
+    .max(4096)
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)).max(40)),
+  AI_HOSTED_VERIFIED_ADULT_IDS: z
     .string()
     .max(4096)
     .default('')
@@ -56,14 +69,47 @@ export function loadAiConfig(values: NodeJS.ProcessEnv) {
   if (config.AI_PROVIDER === 'test' && values.NODE_ENV !== 'test')
     throw new Error('The fixture AI provider requires NODE_ENV=test.');
   if (
+    config.AI_GROQ_EVALUATION === 'yes' &&
+    (values.NODE_ENV === 'production' ||
+      values.BIND_HOST === '0.0.0.0' ||
+      !/^postgres(?:ql)?:\/\/[^/]*@(?:127\.0\.0\.1|localhost)(?::[0-9]+)?\/[A-Za-z0-9_-]+_test(?:\?|$)/.test(
+        values.DATABASE_URL ?? '',
+      ) ||
+      config.AI_PROVIDER !== 'compatible' ||
+      config.AI_COMPATIBLE_BASE_URL !== 'https://api.groq.com/openai/v1' ||
+      config.AI_COMPATIBLE_MODEL !== 'qwen/qwen3.8-27b')
+  ) {
+    throw new Error(
+      'Groq evaluation requires the pinned model, a loopback API and a dedicated loopback test database.',
+    );
+  }
+  const ownerPilot = config.AI_GROQ_OWNER_PILOT === 'yes';
+  if (
+    ownerPilot &&
+    (values.NODE_ENV !== 'production' ||
+      (values.APP_ENV ?? values.NODE_ENV) !== 'production' ||
+      values.DEPLOYMENT_MODE !== 'pilot' ||
+      values.COMMUNITY_ENABLED !== 'false' ||
+      config.AI_GROQ_EVALUATION !== 'no' ||
+      config.AI_PROVIDER !== 'compatible' ||
+      config.AI_COMPATIBLE_BASE_URL !== 'https://api.groq.com/openai/v1' ||
+      config.AI_COMPATIBLE_MODEL !== 'openai/gpt-oss-120b' ||
+      config.AI_HOSTED_ACCOUNT_IDS.length !== 1 ||
+      config.AI_HOSTED_VERIFIED_ADULT_IDS.length !== 0)
+  )
+    throw new Error('The Groq owner pilot requires the approved model and one owner account.');
+  if (
     config.AI_PROVIDER === 'compatible' &&
     (config.AI_HOSTED_APPROVED !== 'yes' ||
-      values.DEPLOYMENT_MODE === 'pilot' ||
+      (values.DEPLOYMENT_MODE === 'pilot' && !ownerPilot) ||
       config.AI_HOSTED_ACCOUNT_IDS.length === 0 ||
+      (config.AI_GROQ_EVALUATION !== 'yes' &&
+        !ownerPilot &&
+        config.AI_HOSTED_VERIFIED_ADULT_IDS.length === 0) ||
       !config.AI_COMPATIBLE_BASE_URL ||
       !config.AI_COMPATIBLE_MODEL ||
       !config.AI_COMPATIBLE_KEY ||
-      !config.AI_MODERATION_KEY)
+      (config.AI_GROQ_EVALUATION !== 'yes' && !ownerPilot && !config.AI_MODERATION_KEY))
   )
     throw new Error(
       'Hosted AI requires explicit operator approval, an allowlisted provider, and moderation credentials.',
@@ -225,7 +271,9 @@ const configuredProvider: Provider | null =
             base: aiConfig.AI_COMPATIBLE_BASE_URL!,
             model: aiConfig.AI_COMPATIBLE_MODEL!,
             key: aiConfig.AI_COMPATIBLE_KEY!,
-            moderationKey: aiConfig.AI_MODERATION_KEY!,
+            moderationKey: aiConfig.AI_MODERATION_KEY,
+            groqFree:
+              aiConfig.AI_GROQ_EVALUATION === 'yes' || aiConfig.AI_GROQ_OWNER_PILOT === 'yes',
           })
         : null;
 

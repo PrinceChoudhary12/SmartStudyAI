@@ -173,12 +173,103 @@ describe('hosted assistant safety', () => {
       AI_COMPATIBLE_KEY: config.key,
       AI_MODERATION_KEY: config.moderationKey,
       AI_HOSTED_ACCOUNT_IDS: 'fixture-adult-account',
+      AI_HOSTED_VERIFIED_ADULT_IDS: 'fixture-adult-account',
     };
     expect(() => loadAiConfig(env)).toThrow();
     expect(() =>
       loadAiConfig({ ...env, AI_HOSTED_APPROVED: 'yes', DEPLOYMENT_MODE: 'pilot' }),
     ).toThrow();
     expect(loadAiConfig({ ...env, AI_HOSTED_APPROVED: 'yes' }).AI_PROVIDER).toBe('compatible');
+  });
+
+  it('requires one allowlisted owner account in an explicitly approved production pilot', () => {
+    const env = {
+      NODE_ENV: 'production',
+      DEPLOYMENT_MODE: 'pilot',
+      COMMUNITY_ENABLED: 'false',
+      AI_PROVIDER: 'compatible',
+      AI_GROQ_OWNER_PILOT: 'yes',
+      AI_HOSTED_APPROVED: 'yes',
+      AI_COMPATIBLE_BASE_URL: 'https://api.groq.com/openai/v1',
+      AI_COMPATIBLE_MODEL: 'openai/gpt-oss-120b',
+      AI_COMPATIBLE_KEY: 'test-inference-key',
+      AI_HOSTED_ACCOUNT_IDS: 'owner',
+    };
+    expect(loadAiConfig(env).AI_GROQ_OWNER_PILOT).toBe('yes');
+    for (const invalid of [
+      { NODE_ENV: 'test' },
+      { AI_GROQ_OWNER_PILOT: 'no' },
+      { AI_GROQ_EVALUATION: 'yes' },
+      { AI_HOSTED_APPROVED: 'no' },
+      { COMMUNITY_ENABLED: 'true' },
+      { AI_HOSTED_ACCOUNT_IDS: 'owner,other' },
+      { AI_HOSTED_VERIFIED_ADULT_IDS: 'other' },
+      { AI_HOSTED_ACCOUNT_IDS: '' },
+      { AI_COMPATIBLE_MODEL: 'openai/gpt-oss-20b' },
+    ]) {
+      expect(() => loadAiConfig({ ...env, ...invalid })).toThrow();
+    }
+  });
+
+  it('uses Groq for both moderation checks and rejects malformed verdicts', async () => {
+    const verdict = (content: string) =>
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content } }],
+      });
+    const client = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(verdict('{"flagged":false}'))
+      .mockResolvedValueOnce(result())
+      .mockResolvedValueOnce(verdict('{"flagged":"false"}'))
+      .mockResolvedValueOnce(verdict('{"flagged":"false"}'));
+    const onText = vi.fn();
+    await expect(
+      hostedProvider({ ...config, groqFree: true }, client).generate({
+        messages,
+        signal: signal(),
+        onText,
+      }),
+    ).rejects.toThrow();
+    expect(onText).not.toHaveBeenCalled();
+    expect(
+      client.mock.calls.map(([url, init]) => [url, JSON.parse(String(init?.body)).model]),
+    ).toEqual([
+      [`${config.base}/chat/completions`, 'openai/gpt-oss-safeguard-20b'],
+      [`${config.base}/chat/completions`, config.model],
+      [`${config.base}/chat/completions`, 'openai/gpt-oss-safeguard-20b'],
+      [`${config.base}/chat/completions`, 'openai/gpt-oss-safeguard-20b'],
+    ]);
+  });
+
+  it('recovers one malformed safety verdict and does not retry a quota rejection', async () => {
+    const valid = () =>
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: '{"flagged":false}' } }],
+      });
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ error: { code: 'json_validate_failed' } }, { status: 400 }),
+      )
+      .mockResolvedValueOnce(valid())
+      .mockResolvedValueOnce(result())
+      .mockResolvedValueOnce(valid());
+    await expect(
+      hostedProvider({ ...config, groqFree: true }, transport).generate({
+        messages,
+        signal: signal(),
+      }),
+    ).resolves.toMatchObject({ text: 'One half' });
+    const limited = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await expect(
+      hostedProvider({ ...config, groqFree: true }, limited).generate({
+        messages,
+        signal: signal(),
+      }),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(limited).toHaveBeenCalledTimes(1);
   });
 
   it('checks untrusted user input before inference and withholds flagged output', async () => {

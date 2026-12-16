@@ -525,6 +525,49 @@ test('the labeled AI fixture supports private chat and explicit artifact confirm
   await expect(page.getByRole('button', { name: 'My fraction notes' })).toHaveCount(0);
 });
 
+test('the owner eligibility form requires a checkbox and keeps hosted consent separate', async ({
+  page,
+}) => {
+  await onboard(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  let attested = false;
+  await page.route('**/assistant/status', (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          provider: 'compatible',
+          eligible: attested,
+          needsAdultAttestation: !attested,
+          hostedTarget: attested ? 'Groq · fixture model · processing notice v2' : null,
+          health: 'ready',
+          used: 0,
+          limit: 10,
+        },
+      },
+    }),
+  );
+  await page.route('**/assistant/eligibility', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ adult: true, password: 'synthetic-password' });
+    attested = true;
+    await route.fulfill({ json: { success: true, data: null } });
+  });
+  await page.goto('/assistant');
+  const checkbox = page.getByRole('checkbox', { name: 'I confirm that I am 18 or older.' });
+  await expect(checkbox).not.toBeChecked();
+  await page.getByLabel('Confirm your SmartStudy password').fill('synthetic-password');
+  await page.getByRole('button', { name: 'Confirm eligibility' }).click();
+  expect(attested).toBe(false);
+  await checkbox.check();
+  await page.getByRole('button', { name: 'Confirm eligibility' }).click();
+  await expect(checkbox).toHaveCount(0);
+  const consent = page.getByRole('checkbox', {
+    name: 'I consent to hosted processing for this session',
+  });
+  await expect(consent).toBeVisible();
+  await expect(consent).not.toBeChecked();
+});
+
 test('assistant drawer, stopped stream and Markdown remain safe on mobile', async ({ page }) => {
   await onboard(page);
   await page.setViewportSize({ width: 390, height: 844 });
