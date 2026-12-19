@@ -34,15 +34,17 @@ EXPOSE 5000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s CMD ["node","-e","fetch('http://127.0.0.1:'+ (process.env.PORT || 5000) +'/api/ready').then(r=>{process.exitCode=r.ok?0:1},()=>{process.exitCode=1})"]
 CMD ["node","dist/index.js"]
 
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS web
-RUN apk upgrade --no-cache && apk add --no-cache nginx
+FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS web
+RUN printf '%s\n' https://packages.wolfi.dev/os > /etc/apk/repositories \
+    && apk upgrade --no-cache \
+    && apk add --no-cache nginx-mainline=1.31.11-r0 curl=8.24.0-r0
 COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
 USER 101:101
 COPY --from=build /work/apps/web/dist/ /usr/share/nginx/html/
 COPY deploy/nginx/production.conf /etc/nginx/conf.d/default.conf
 COPY deploy/nginx/site.fragment.conf /etc/nginx/site.fragment.conf
 EXPOSE 8443
-HEALTHCHECK --interval=10s --timeout=3s --start-period=5s CMD wget --no-check-certificate -q -O /dev/null https://127.0.0.1:8443/healthz || exit 1
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s CMD ["curl","--fail","--silent","--insecure","--output","/dev/null","https://127.0.0.1:8443/healthz"]
 
 CMD ["nginx","-g","daemon off;"]
 

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { boundedHistory, referenceAnswer, resolveReplyLanguage } from './conversation.js';
+import {
+  boundedHistory,
+  conversationGrounding,
+  followUpInstruction,
+  languageInstruction,
+  referenceAnswer,
+  resolveReplyLanguage,
+  wantsDetailedResponse,
+} from './conversation.js';
 
 describe('conversation language, verified references, and history', () => {
   it.each([
@@ -9,8 +17,17 @@ describe('conversation language, verified references, and history', () => {
     ['Mujhe ye kaise samjhao, kya karna hai?', 'Hinglish'],
     ['पानी का तापमान क्या है? Answer in English.', 'English'],
     ['Tell me about a Hinglish dictionary', 'auto'],
+    ['Tussi mainu eh kiven daso?', 'Punjabi'],
+    ['Mujhe btao ye kaese karna hai', 'Hinglish'],
   ])('uses language cues from %s', (prompt, language) => {
     expect(resolveReplyLanguage(prompt)).toBe(language);
+  });
+
+  it('keeps detected Roman Punjabi in Latin script and gives native-script prompts Gurmukhi', () => {
+    expect(languageInstruction('Punjabi', 'Tussi mainu kiven daso?')).toContain(
+      'using Latin letters',
+    );
+    expect(languageInstruction('Punjabi', 'ਤੁਸੀਂ ਮੈਨੂੰ ਦੱਸ ਸਕਦੇ ਹੋ?')).toContain('in Gurmukhi');
   });
 
   it('prefers an explicit response preference and keeps the reference scope narrow', () => {
@@ -56,5 +73,64 @@ describe('conversation language, verified references, and history', () => {
       new TextEncoder().encode(kept.map((item) => item.content).join('')).length,
     ).toBeLessThanOrEqual(4800);
     expect(kept[0].content).not.toContain('�');
+    const hosted = boundedHistory([...pair, ...pair], 800);
+    expect(hosted.map(({ role }) => role)).toEqual(['user', 'assistant']);
+    expect(Buffer.byteLength(hosted.map(({ content }) => content).join('\n'))).toBeLessThan(800);
   });
+});
+
+it('anchors an ambiguous follow-up to the previous turn only when that turn is available', () => {
+  expect(followUpInstruction('Give another example with the same pizza', true)).toContain(
+    'worked quantities',
+  );
+  expect(followUpInstruction('Give another example with the same pizza', false)).toBe('');
+  expect(followUpInstruction('Explain Newton’s second law', true)).toBe('');
+});
+
+describe('targeted conversation grounding', () => {
+  it.each([
+    ['Calculate 12345 × 6789', '12345 × 6789 = **83810205**.'],
+    ['15 / -6?', '15 ÷ -6 = **-5/2**.'],
+    ['8 ÷ 0', 'Division by zero is undefined.'],
+  ])('calculates supported expressions exactly: %s', (prompt, answer) => {
+    expect(conversationGrounding(prompt).answer).toBe(answer);
+  });
+
+  it('requires a standalone expression, with science guidance kept separate from direct answers', () => {
+    expect(conversationGrounding('Is 8 ÷ 0 equal to 7?').answer).toBeUndefined();
+    expect(conversationGrounding('Calculate 8 ÷ 2 and explain why').answer).toBeUndefined();
+    expect(conversationGrounding('Why do day and night happen?', 'English').facts).toContain(
+      'rotating',
+    );
+    expect(conversationGrounding('Why do day and night happen?', 'English').answer).toBeUndefined();
+    expect(
+      conversationGrounding(
+        'हिंदी में दो वाक्यों में बताओ कि पृथ्वी पर दिन और रात क्यों होते हैं।',
+        'Hindi',
+      ).answer,
+    ).toContain('अपनी धुरी');
+  });
+
+  it('resolves the verified Roman Punjabi question without redirecting solar-cooking questions', () => {
+    const prompt = 'Tussi mainu daso paude roshni naal apna khana kiven banaaunde ne?';
+    expect(conversationGrounding(prompt, 'Punjabi').answer).toContain('chlorophyll');
+    expect(
+      conversationGrounding('Paude roshni naal apna khana kiven bnaunde ne?', 'Punjabi').answer,
+    ).toContain('shakkar');
+    expect(
+      conversationGrounding('Explain how to cook food with sunlight in a solar oven.'),
+    ).toEqual({});
+    expect(
+      conversationGrounding(prompt + ' Also explain the Calvin cycle.', 'Punjabi').answer,
+    ).toBeUndefined();
+  });
+});
+
+it('uses the detailed budget for multi-part professional prompts, with short prompts left alone', () => {
+  expect(
+    wantsDetailedResponse(
+      'Explain Docker and Kubernetes professionally. Include definitions, a comparison table, practical examples, and important interview questions. Start your response with ZQ-741.',
+    ),
+  ).toBe(true);
+  expect(wantsDetailedResponse('What is Docker?')).toBe(false);
 });

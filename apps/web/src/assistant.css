@@ -168,6 +168,7 @@
 }
 
 .chat-code-toolbar {
+  color: var(--text);
   padding: 0.35rem 0.6rem;
   background: var(--panel-alt);
   font-size: 0.8rem;
@@ -178,6 +179,8 @@
   font-weight: 600;
 }
 .chat-code pre {
+  color: var(--text);
+  background: var(--panel-alt);
   margin: 0;
 }
 
@@ -277,4 +280,61 @@
   max-width: 100%;
   overflow-x: auto;
   padding-block: 0.5rem;
+}
+
+.ai-markdown blockquote {
+  margin: 0.75rem 0;
+  padding-inline-start: 0.9rem;
+  border-inline-start: 3px solid var(--border);
+}
+
+.ai-markdown hr {
+  border: 0;
+  border-block-start: 1px solid var(--border);
+  margin: 1rem 0;
+}
+
+.ai-markdown a,
+.ai-markdown .ai-inert-link {
+  color: var(--text);
+  background: var(--panel-alt);
+}
+
+.ai-markdown a {
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  overflow-wrap: anywhere;
+}
+
+.chat-code .hljs-keyword,
+.chat-code .hljs-built_in {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+}
+
+.chat-code .hljs-string,
+.chat-code .hljs-number,
+.chat-code .hljs-literal {
+  font-style: italic;
+}
+
+.chat-code .hljs-comment {
+  color: var(--text-muted);
+}
+
+.ai-table table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--text);
+  background: var(--panel-alt);
+}
+
+.ai-table th {
+  background: var(--panel-strong);
+}
+
+.ai-table td {
+  border-block-start: 1px solid var(--border);
 }

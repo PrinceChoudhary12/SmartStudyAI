@@ -12,6 +12,7 @@ import {
   type Provider,
   ProviderPolicyError,
   ProviderQuotaError,
+  ProviderResponseError,
 } from '../lib/ai/provider.js';
 import { AiRequestError, completedUsage, failRequest, reserveRequest } from '../lib/ai/requests.js';
 import {
@@ -23,12 +24,17 @@ import {
 } from '../lib/ai/drafts.js';
 import {
   boundedHistory,
+  conversationGrounding,
+  followUpInstruction,
+  groqModerationTextBytes,
   languageInstruction,
   referenceAnswer,
   replyLanguages,
   resolveReplyLanguage,
+  wantsDetailedResponse,
 } from '../lib/ai/conversation.js';
 import { lockProgress } from '../lib/progress.js';
+import { event } from '../lib/telemetry.js';
 
 export const assistantRouter = Router();
 assistantRouter.use(
@@ -184,7 +190,7 @@ assistantRouter.get('/assistant/status', async (req, res) => {
   const now = new Date();
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const usage = await prisma.aiRequest.aggregate({
-    where: { userId: req.user!.id, createdAt: { gte: start } },
+    where: { userId: req.user!.id, createdAt: { gte: start }, state: 'complete' },
     _count: { _all: true },
     _sum: { inputTokens: true, outputTokens: true },
   });
@@ -368,6 +374,15 @@ const tutor = [
   'Protect minors, avoid targeted abuse, and handle medical, legal and financial topics as general information with appropriate limits.',
 ].join(' ');
 
+const conversationGuidance = [
+  'Lead with the answer. Match depth to the question or the requested length: short for simple questions, complete for complex ones.',
+  'Use recent turns to resolve references, informal wording and typos. If the intent is reasonably clear, proceed. Ask one clarifying question only when the answer materially depends on it.',
+  'Correct mistaken premises respectfully. Use practical examples, calculations, or working code when helpful. State material assumptions and check arithmetic and code behavior.',
+  'For short factual explanations, state the main cause and explain its effect. Leave out uncertain secondary causes and claims that do not answer the question.',
+  'Use headings only for useful structure, tables for comparisons, and code fences with a language label. No generic introductions, repeated summaries, or unsupported claims.',
+  'Use natural language and the script the user chose. Match Roman Punjabi or Hinglish when requested. Do not expose private reasoning.',
+].join(' ');
+
 function cancellation(res: Response) {
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -397,30 +412,43 @@ async function callProvider(
       usage = result;
     });
   } catch (error) {
-    if (reservationId)
-      await failRequest(reservationId, connection.detached.aborted ? 'canceled' : 'failed', usage);
+    const requestId = String(res.getHeader('X-Request-Id') ?? '');
+    const stage = usage ? 'persistence' : reservationId ? 'generation' : 'reservation';
+    if (reservationId) {
+      try {
+        await failRequest(
+          reservationId,
+          connection.detached.aborted ? 'canceled' : 'failed',
+          usage,
+        );
+      } catch {
+        event('warn', 'assistant_request_finalization_failed', { requestId, reservationId });
+      }
+    }
     if (connection.detached.aborted) return;
-    const message =
+    const safeError =
       error instanceof AiRequestError ||
       error instanceof ProviderPolicyError ||
-      error instanceof ProviderQuotaError
-        ? error.message
-        : connection.signal.aborted
-          ? 'Generation timed out. Try a shorter request.'
-          : 'The assistant could not complete this request. Try again shortly.';
+      error instanceof ProviderQuotaError ||
+      error instanceof ProviderResponseError;
+    const details =
+      error instanceof ProviderQuotaError || error instanceof ProviderResponseError
+        ? error.details
+        : {};
+    const status = safeError ? error.status : connection.signal.aborted ? 504 : 502;
+    const message = safeError
+      ? error.message
+      : connection.signal.aborted
+        ? 'Generation timed out. Your message is ready to retry.'
+        : usage
+          ? 'The answer could not be saved. Your message is ready to retry.'
+          : 'The assistant could not complete this request. Your message is ready to retry.';
+    if (reservationId && (status >= 500 || error instanceof ProviderQuotaError))
+      event('warn', 'assistant_failure', { requestId, reservationId, status, stage, ...details });
+    if (typeof details['retry-after'] === 'number' && !res.headersSent)
+      res.set('Retry-After', String(details['retry-after']));
     if (res.headersSent) res.end(JSON.stringify({ error: message }) + '\n');
-    else
-      fail(
-        res,
-        error instanceof AiRequestError ||
-          error instanceof ProviderPolicyError ||
-          error instanceof ProviderQuotaError
-          ? error.status
-          : connection.signal.aborted
-            ? 504
-            : 502,
-        message,
-      );
+    else fail(res, status, message);
   } finally {
     connection.cleanup();
   }
@@ -476,13 +504,32 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
       : undefined;
   const mode =
     input.data.mode === 'chat' ? '' : ` Prefer a study-oriented ${input.data.mode} response.`;
+  const hostedGroq =
+    provider.mode === 'compatible' &&
+    (aiConfig.AI_GROQ_EVALUATION === 'yes' || aiConfig.AI_GROQ_OWNER_PILOT === 'yes');
+  const grounding = hostedGroq ? conversationGrounding(input.data.prompt, requestedLanguage) : {};
+  const detailed =
+    input.data.style === 'detailed' ||
+    input.data.mode === 'exam' ||
+    wantsDetailedResponse(input.data.prompt);
+  const userContent = hostedGroq
+    ? input.data.prompt
+    : JSON.stringify({ prompt: input.data.prompt, reference: context });
+  const historyBudget = hostedGroq
+    ? groqModerationTextBytes - Buffer.byteLength(userContent)
+    : undefined;
+  const factContext = grounding.facts
+    ? ' Verified context when relevant to the user question: ' + grounding.facts
+    : '';
+  const recent = boundedHistory(conversationHistory, historyBudget);
+  const followUp = followUpInstruction(input.data.prompt, recent.length > 0);
   const messages: Message[] = [
     {
       role: 'system',
-      content: `${tutor} ${languageInstruction(requestedLanguage)}${mode}${input.data.style === 'guided' ? '' : ` Prefer a ${input.data.style} response.`}`,
+      content: `${tutor} ${conversationGuidance} ${languageInstruction(requestedLanguage, input.data.prompt)}${mode}${input.data.style === 'guided' ? '' : ` Prefer a ${input.data.style} response.`}${factContext} ${followUp}`,
     },
-    ...boundedHistory(conversationHistory),
-    { role: 'user', content: JSON.stringify({ prompt: input.data.prompt, reference: context }) },
+    ...recent,
+    { role: 'user', content: userContent },
   ];
   return callProvider(
     res,
@@ -507,8 +554,14 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
       };
       const output = reference
         ? { text: reference }
-        : await current.generate({ messages, signal, onText });
-      if (!res.headersSent) onText(output.text);
+        : await current.generate({
+            messages,
+            signal,
+            onText: current.mode === 'compatible' ? undefined : onText,
+            detailed,
+            verifiedReply: input.data.mode === 'chat' && !detailed ? grounding.answer : undefined,
+          });
+      if (current.mode !== 'compatible' && !res.headersSent) onText(output.text);
       report(output);
       signal.throwIfAborted();
       await prisma.$transaction(async (tx) => {
@@ -553,6 +606,7 @@ assistantRouter.post('/assistant/conversations/:id/messages', async (req, res) =
         }
         await tx.aiRequest.update({ where: { id: requestId }, data: completedUsage(output) });
       });
+      if (current.mode === 'compatible') onText(output.text);
       res.end(JSON.stringify({ done: true, source: reference ? 'reference' : 'model' }) + '\n');
     },
   );

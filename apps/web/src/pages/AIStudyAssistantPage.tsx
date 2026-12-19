@@ -1,5 +1,18 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  isValidElement,
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import { common, createLowlight } from 'lowlight';
 
 const ChatEquation = lazy(() => import('../components/ui/ChatEquation'));
 
@@ -58,37 +71,29 @@ function json(method: string, value: unknown, signal?: AbortSignal): RequestInit
 }
 const readable = (error: unknown) => (error instanceof Error ? error.message : 'Request failed.');
 
-// Render a small Markdown subset as React text nodes. Provider HTML, URLs, and
-// scripts are never parsed, loaded, or executed.
-function Inline({ text }: { text: string }) {
-  return (
-    <>
-      {text
-        .split(/(\*\*[^*]+\*\*|`[^`]+`|\\\([^\n]{1,1000}?\\\))/g)
-        .map((part, index) =>
-          part.startsWith('**') && part.endsWith('**') ? (
-            <strong key={index}>{part.slice(2, -2)}</strong>
-          ) : part.startsWith('`') && part.endsWith('`') ? (
-            <code key={index}>{part.slice(1, -1)}</code>
-          ) : part.startsWith('\\(') && part.endsWith('\\)') ? (
-            <Equation key={index} tex={part.slice(2, -2)} />
-          ) : (
-            part
-          ),
-        )}
-    </>
-  );
-}
+const highlighter = createLowlight(common);
 
-function CodeBlock({ source }: { source: string }) {
+function CodeBlock({ code, language }: { code: string; language: string }) {
   const [feedback, setFeedback] = useState('');
-  const language = source.slice(3, source.indexOf('\n')).trim();
-  const code = source.slice(source.indexOf('\n') + 1).replace(/```$/, '');
-  const tokens = language
-    ? code.split(
-        /(\b(?:const|let|function|return|class|import|from|export|def|if|else|for|while|async|await|SELECT|FROM|WHERE|true|false|null)\b)/g,
-      )
-    : [code];
+  const tokens =
+    language && highlighter.registered(language)
+      ? highlighter.highlight(language, code).children
+      : [];
+  function renderTokens(nodes: typeof tokens): ReactNode {
+    return nodes.map((node, index) => {
+      if (node.type === 'text') return node.value;
+      if (node.type === 'element')
+        return (
+          <span
+            className={String(node.properties.className ?? '').replaceAll(',', ' ')}
+            key={index}
+          >
+            {renderTokens(node.children)}
+          </span>
+        );
+      return null;
+    });
+  }
   return (
     <div className="chat-code">
       <div className="chat-code-toolbar">
@@ -112,111 +117,74 @@ function CodeBlock({ source }: { source: string }) {
         </span>
       )}
       <pre tabIndex={0} aria-label="Code block">
-        <code>
-          {tokens.map((token, index) =>
-            index % 2 ? (
-              <span className="chat-code-keyword" key={index}>
-                {token}
-              </span>
-            ) : (
-              token
-            ),
-          )}
-        </code>
+        <code>{tokens.length ? renderTokens(tokens) : code}</code>
       </pre>
     </div>
   );
 }
 
 function Markdown({ text }: { text: string }) {
+  const markdown = text
+    .split(/(\x60\x60\x60[^\n]*\n[\s\S]*?(?:\x60\x60\x60|$)|\x60[^\n\x60]+\x60)/g)
+    .map((part) =>
+      part.startsWith('\x60')
+        ? part
+        : part
+            .replace(
+              /\\\[([\s\S]*?)\\\]/g,
+              (_, formula: string) => '\n$$\n' + formula.trim() + '\n$$\n',
+            )
+            .replace(/\\\((.*?)\\\)/g, (_, formula: string) => '$' + formula + '$'),
+    )
+    .join('');
   return (
     <div className="ai-markdown">
-      {text
-        .split(/(```[^\n]*\n[\s\S]*?(?:```|$)|\$\$[\s\S]{1,1000}?\$\$|\\\[[\s\S]{1,1000}?\\\])/g)
-        .filter(Boolean)
-        .map((block, index) => {
-          if (block.startsWith('```')) return <CodeBlock key={index} source={block} />;
-          if (
-            (block.startsWith('$$') && block.endsWith('$$')) ||
-            (block.startsWith('\\[') && block.endsWith('\\]'))
-          )
-            return <Equation key={index} tex={block.slice(2, -2)} display />;
-          const lines = block.split('\n').filter(Boolean);
-          if (lines.length > 2 && lines[0].startsWith('|') && /^\|[ :|-]+\|$/.test(lines[1])) {
-            const cells = (line: string) =>
-              line
-                .split('|')
-                .slice(1, -1)
-                .map((cell) => cell.trim());
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkMath]}
+        urlTransform={(url) =>
+          ['https://', 'http://'].some((scheme) => url.toLowerCase().startsWith(scheme)) ? url : ''
+        }
+        components={{
+          a: ({ href, children }) =>
+            href ? (
+              <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+                {children}
+              </a>
+            ) : (
+              <span className="ai-inert-link">{children}</span>
+            ),
+          img: ({ alt }) => (alt ? <span>{alt}</span> : null),
+          h1: ({ children }) => <h4>{children}</h4>,
+          h2: ({ children }) => <h4>{children}</h4>,
+          h3: ({ children }) => <h5>{children}</h5>,
+          table: ({ children }) => (
+            <div className="ai-table" tabIndex={0} aria-label="Response table">
+              <table>{children}</table>
+            </div>
+          ),
+          code: ({ className, children }) =>
+            className?.includes('math-inline') ? (
+              <Equation tex={String(children)} />
+            ) : (
+              <code className={className}>{children}</code>
+            ),
+          pre: ({ children }) => {
+            if (!isValidElement<{ className?: string; children?: ReactNode }>(children))
+              return <pre>{children}</pre>;
+            const className = children.props.className ?? '';
+            const source = String(children.props.children ?? '').replace(/\n$/, '');
+            if (className.includes('math-display')) return <Equation tex={source} display />;
             return (
-              <div key={index} className="ai-table" tabIndex={0} aria-label="Response table">
-                <table>
-                  <thead>
-                    <tr>
-                      {cells(lines[0]).map((cell, i) => (
-                        <th key={i} scope="col">
-                          <Inline text={cell} />
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines
-                      .slice(2)
-                      .filter((line) => line.startsWith('|'))
-                      .map((line, i) => (
-                        <tr key={i}>
-                          {cells(line).map((cell, j) => (
-                            <td key={j}>
-                              <Inline text={cell} />
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
+              <CodeBlock
+                language={className.match(/\blanguage-([\w+-]+)/)?.[1] ?? ''}
+                code={source}
+              />
             );
-          }
-          const render: React.ReactNode[] = [];
-          for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            const listMarker = /^(?:[-*]|\d+\.)\s+/;
-            if (listMarker.test(line)) {
-              const ordered = /^\d/.test(line);
-              const List = ordered ? 'ol' : 'ul';
-              const items = [];
-              const start = i;
-              while (
-                i < lines.length &&
-                listMarker.test(lines[i]) &&
-                /^\d/.test(lines[i]) === ordered
-              ) {
-                items.push(
-                  <li key={i}>
-                    <Inline text={lines[i].replace(listMarker, '')} />
-                  </li>,
-                );
-                i++;
-              }
-              render.push(<List key={start}>{items}</List>);
-              i--;
-            } else if (/^#{1,6}\s/.test(line)) {
-              render.push(
-                <h4 key={i}>
-                  <Inline text={line.replace(/^#{1,6}\s+/, '')} />
-                </h4>,
-              );
-            } else {
-              render.push(
-                <p key={i}>
-                  <Inline text={line} />
-                </p>,
-              );
-            }
-          }
-          return <div key={index}>{render}</div>;
-        })}
+          },
+        }}
+      >
+        {markdown}
+      </ReactMarkdown>
     </div>
   );
 }
@@ -558,6 +526,7 @@ export function AIStudyAssistantPage() {
   const controller = useRef<AbortController | null>(null);
   const chatLoad = useRef<AbortController | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const pinnedToLatest = useRef(true);
   const transcript = useRef<HTMLDivElement>(null);
   const historyToggle = useRef<HTMLButtonElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -632,8 +601,7 @@ export function AIStudyAssistantPage() {
 
   useEffect(() => {
     const region = transcript.current;
-    if (region && (busy || region.scrollHeight - region.scrollTop - region.clientHeight < 230))
-      region.scrollTop = region.scrollHeight;
+    if (region && pinnedToLatest.current) region.scrollTop = region.scrollHeight;
   }, [messages, stream, busy]);
 
   const handle = (action: () => Promise<unknown>) => {
@@ -656,6 +624,7 @@ export function AIStudyAssistantPage() {
         { signal: abort.signal },
       );
       if (abort.signal.aborted) return;
+      if (page === 1) pinnedToLatest.current = true;
       setChat(value.conversation);
       setRename(value.conversation.title);
       setMessages((previous) => (page === 1 ? value.messages : [...value.messages, ...previous]));
@@ -688,6 +657,7 @@ export function AIStudyAssistantPage() {
   }
 
   function newChat() {
+    pinnedToLatest.current = true;
     chatLoad.current?.abort();
     setChatLoading(false);
     setChat(undefined);
@@ -1041,7 +1011,15 @@ export function AIStudyAssistantPage() {
               )}
             </details>
           )}
-          <div ref={transcript} className="chat-transcript">
+          <div
+            ref={transcript}
+            onScroll={(event) => {
+              const region = event.currentTarget;
+              pinnedToLatest.current =
+                region.scrollHeight - region.scrollTop - region.clientHeight < 48;
+            }}
+            className="chat-transcript"
+          >
             {chatLoading && <p role="status">Loading conversation…</p>}
             {!messages.length && !sending && !draft && !chatLoading && (
               <div className="chat-welcome">
@@ -1213,7 +1191,7 @@ export function AIStudyAssistantPage() {
           {status && !status.eligible && !status.needsAdultAttestation && (
             <p className="chat-unavailable">Hosted AI is limited to approved accounts.</p>
           )}
-          {status?.health === 'unavailable' && (
+          {status?.health === 'unavailable' && !error && (
             <p className="chat-unavailable">
               The model is currently unavailable. You can retry or open saved chats.
             </p>
@@ -1452,7 +1430,7 @@ export function AIStudyAssistantPage() {
                 )}
               </div>
               <small className="chat-disclosure">
-                {status && enabled ? `${status.used}/${status.limit} requests today · ` : ''}Model
+                {status && enabled ? `${status.used}/${status.limit} completed today · ` : ''}Model
                 responses may be inaccurate. Live web access is unavailable.
               </small>
             </form>

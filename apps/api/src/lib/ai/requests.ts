@@ -16,7 +16,14 @@ export async function reserveRequest(userId: string, requestKey: string, provide
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(8042508)`;
     const now = new Date();
     const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-    const [spent, pending, existing, globalSpent] = await Promise.all([
+    const [spent, attempts, pending, existing, globalSpent] = await Promise.all([
+      tx.aiRequest.count({
+        where: {
+          userId,
+          createdAt: { gte: today },
+          OR: [{ state: 'complete' }, { state: 'pending', leaseUntil: { gt: now } }],
+        },
+      }),
       tx.aiRequest.count({ where: { userId, createdAt: { gte: today } } }),
       tx.aiRequest.findMany({
         where: { state: 'pending', leaseUntil: { gt: now } },
@@ -36,6 +43,8 @@ export async function reserveRequest(userId: string, requestKey: string, provide
       );
     if (spent >= aiConfig.AI_DAILY_LIMIT)
       throw new AiRequestError(429, 'Daily AI allowance reached. It resets at midnight UTC.');
+    if (attempts >= aiConfig.AI_DAILY_LIMIT * 2)
+      throw new AiRequestError(429, 'Daily AI attempt limit reached. It resets at midnight UTC.');
     if (globalSpent >= aiConfig.AI_GLOBAL_DAILY_LIMIT)
       throw new AiRequestError(
         429,

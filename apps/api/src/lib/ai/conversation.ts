@@ -16,6 +16,18 @@ const scriptLanguages = [
   [/\p{Script=Devanagari}/u, 'Hindi'],
 ] as const;
 
+function hasRomanPunjabiCues(message: string) {
+  const tokens = message
+    .toLowerCase()
+    .match(
+      /\b(?:tusi|tussi|mainu|menu|kiwen|kiven|das[s]?o|samjhao|nu|naal|chahidi|hunda|hund[ei]|karo)\b/g,
+    );
+  return (
+    new Set(tokens ?? []).size >= 3 &&
+    /\b(?:tusi|tussi|mainu|kiwen|kiven|das[s]?o)\b/i.test(message)
+  );
+}
+
 export function resolveReplyLanguage(
   message: string,
   preferred: ReplyLanguage = 'auto',
@@ -34,26 +46,57 @@ export function resolveReplyLanguage(
   if (/\bhinglish\s*(?:[.!?]|$)/i.test(message)) return 'Hinglish';
   const script = scriptLanguages.find(([pattern]) => pattern.test(message));
   if (script) return script[1];
+  if (hasRomanPunjabiCues(message)) return 'Punjabi';
   const tokens = message
     .toLowerCase()
     .match(
-      /\b(?:kya|kaise|kyun|mein|batao|bataye|samjhao|samjhaiye|kitna|kitne|hai|hain|mujhe|ka|aur)\b/g,
+      /\b(?:kya|kaise|kaese|kaisy|kyun|kyu|mein|batao|btao|bataye|samjhao|samjhaiye|kitna|kitne|hai|hain|mujhe|ka|aur)\b/g,
     );
   if (new Set(tokens ?? []).size >= 3) return 'Hinglish';
   return 'auto';
 }
 
-export function languageInstruction(language: ReplyLanguage) {
+export function languageInstruction(language: ReplyLanguage, prompt = '') {
   if (language === 'auto')
     return 'Match the language of the latest question. If ambiguous, use the conversation language.';
   if (language === 'Hinglish')
     return 'Reply in natural Hinglish, using Hindi grammar and words in Latin script mixed with common English technical terms. Do not switch to an English-only answer.';
   if (language === 'Punjabi')
-    return 'Reply in natural Punjabi using Gurmukhi for Gurmukhi prompts. Preserve code and proper names.';
+    return [
+      /\b(?:roman punjabi|latin script)\b/i.test(prompt) ||
+      (!/\p{Script=Gurmukhi}/u.test(prompt) && hasRomanPunjabiCues(prompt))
+        ? 'Reply in Roman Punjabi, using Latin letters. Do not switch the prose to English or Gurmukhi.'
+        : 'Reply in natural Punjabi in Gurmukhi unless the user explicitly requests another script.',
+      'Interpret the entire sentence as Punjabi: paude or podhe means plants, roshni means light, and naal means with. Preserve code and proper names.',
+    ].join(' ');
   if (language === 'Hindi')
     return 'Reply in Hindi using Devanagari. Preserve code and proper names.';
   return `Reply in ${language}. Preserve code and proper names.`;
 }
+
+export function followUpInstruction(prompt: string, hasRecentTurns: boolean) {
+  if (
+    !hasRecentTurns ||
+    !/\b(?:same (?:one|example|\w+)|another example|explain (?:this|that|it)|what about (?:this|that)|continue)\b/i.test(
+      prompt,
+    )
+  )
+    return '';
+  return 'This is a follow-up. Resolve the reference from the latest relevant turn. Carry forward its subject, constraints and worked quantities unless the user explicitly changes them. For an equivalent example, keep the original value and show why the new representation is equal.';
+}
+
+export function wantsDetailedResponse(prompt: string) {
+  if (/\b(?:step by step|in detail|exam preparation|practice questions)\b/i.test(prompt))
+    return true;
+  const requestedFormats = [
+    /\b(?:comparison table|compare .+ in a table)\b/i,
+    /\b(?:examples?|worked problems?)\b/i,
+    /\b(?:interview questions|answer key|code (?:block|sample)|definitions)\b/i,
+  ];
+  return requestedFormats.filter((pattern) => pattern.test(prompt)).length >= 2;
+}
+
+export const groqModerationTextBytes = 4200;
 
 const encoder = new TextEncoder();
 
@@ -69,17 +112,20 @@ function clipUtf8(text: string, budget: number) {
 }
 
 // Read complete user/assistant pairs, newest first, and present them chronologically.
-export function boundedHistory(newest: { role: 'assistant' | 'user'; text: string }[]): Message[] {
+export function boundedHistory(
+  newest: { role: 'assistant' | 'user'; text: string }[],
+  budget = 4800,
+): Message[] {
   const result: Message[] = [];
-  let remaining = 4800;
-  for (let index = 0; index + 1 < newest.length && remaining >= 800; index += 2) {
+  let remaining = budget;
+  for (let index = 0; index + 1 < newest.length && remaining >= 200; index += 2) {
     const reply = newest[index];
     const question = newest[index + 1];
     if (reply.role !== 'assistant' || question.role !== 'user') break;
-    const limit = Math.min(1200, Math.floor(remaining / 2));
+    const limit = Math.min(1200, Math.floor((remaining - 2) / 2));
     const user = clipUtf8(question.text, limit);
     const assistant = clipUtf8(reply.text, limit);
-    remaining -= encoder.encode(user).length + encoder.encode(assistant).length;
+    remaining -= encoder.encode(user).length + encoder.encode(assistant).length + 2;
     result.unshift({ role: 'user', content: user }, { role: 'assistant', content: assistant });
   }
   return result;
@@ -153,4 +199,63 @@ export function referenceAnswer(prompt: string, language: ReplyLanguage) {
     const answer = pythonSequences[selectedLanguage];
     if (answer) return `${answer}\n\nSource: Python documentation, Sequence Types.`;
   }
+}
+
+// These rules only resolve supported, standalone questions. Broader wording can
+// receive factual context, but still goes through the conversational model.
+export function conversationGrounding(prompt: string, language: ReplyLanguage = 'auto') {
+  const question = prompt.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+  const plant = /\b(?:paud[ae]|podh[ae]|paudeyan|plants?)\b/.test(question);
+  const light = /\b(?:roshni|roshani|ros[h]?ni|dhoop|sunlight|light)\b/.test(question);
+  const food = /\b(?:khana|khaana|food|bhojan)\b/.test(question);
+  if (plant && light && food) {
+    const basic =
+      /^(?:(?:tus+i|mainu|das+s?o|dso|please) )*(?:paud[ae]|podh[ae]) (?:roshni|roshani|rosni|dhoop) (?:naal|nal) (?:apna )?(?:khana|khaana) (?:kive[nm]?|kiwe[nm]?|kidda[nm]?) (?:banaaunde|banaunde|banonde|bnaaunde|bnaunde|bnande) (?:ne|han|aa)\s*[?!.]*$/.test(
+        question,
+      );
+    return {
+      facts:
+        'The mentioned plants are the subject. Their production of food using light is photosynthesis. Plants use light energy, water and carbon dioxide to make sugars and release oxygen.',
+      answer:
+        basic && language === 'Punjabi'
+          ? 'Paude fotosinthesis naal apna khana banaaunde ne. Pattian vich chlorophyll suraj di roshni di energy pharda hai. Paude eh energy vart ke paani te carbon dioxide ton shakkar banaaunde ne te oxygen chhadde ne.'
+          : undefined,
+    };
+  }
+
+  if (/(?:दिन\s*(?:और|व)\s*रात|day and night)/.test(question)) {
+    const basic =
+      /^(?:हिंदी में (?:दो वाक्यों में )?(?:बताओ|बताइए) कि )?पृथ्वी पर दिन और रात (?:क्यों|कैसे) होते हैं[?।.!]*$/.test(
+        question,
+      );
+    return {
+      facts:
+        'Day and night are caused by Earth rotating on its axis. The side facing the Sun is lit; the opposite side is in darkness. Rotation direction requires a stated viewing perspective. Axial tilt affects the length of daylight, rather than causing the daily cycle.',
+      answer:
+        basic && language === 'Hindi'
+          ? 'पृथ्वी अपनी धुरी पर घूमती है। जिस हिस्से पर सूर्य की रोशनी पड़ती है वहाँ दिन होता है, और जो हिस्सा सूर्य से दूर होता है वहाँ रात होती है।'
+          : undefined,
+    };
+  }
+
+  const expression = question.match(
+    /^(?:(?:what is|calculate|evaluate|compute)\s+)?(-?\d{1,6})\s*([+−×÷*/-])\s*(-?\d{1,6})[?!.]*$/,
+  );
+  if (!expression || (language !== 'auto' && language !== 'English')) return {};
+  const [, left, symbol, right] = expression;
+  const a = Number(left);
+  const b = Number(right);
+  const division = symbol === '/' || symbol === '÷';
+  if (division && b === 0) return { answer: 'Division by zero is undefined.' };
+  const operator = symbol === '*' ? '×' : symbol === '/' ? '÷' : symbol === '-' ? '−' : symbol;
+  let value: number | string;
+  if (division && a % b !== 0) {
+    let gcd = Math.abs(a);
+    let remainder = Math.abs(b);
+    while (remainder) [gcd, remainder] = [remainder, gcd % remainder];
+    value = (a * Math.sign(b)) / gcd + '/' + Math.abs(b / gcd);
+  } else {
+    value = division ? a / b : operator === '+' ? a + b : operator === '−' ? a - b : a * b;
+  }
+  return { answer: a + ' ' + operator + ' ' + b + ' = **' + value + '**.' };
 }

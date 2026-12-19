@@ -1,3 +1,4 @@
+import { groqModerationTextBytes } from './conversation.js';
 import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
 import type { Provider, ProviderHealth } from './provider.js';
@@ -8,9 +9,22 @@ export class ProviderPolicyError extends Error {
 
 export class ProviderQuotaError extends Error {
   readonly status = 429;
+  constructor(readonly details: Record<string, string | number> = {}) {
+    super('Groq’s free quota is temporarily exhausted. Try again after the cooldown.');
+  }
 }
 
-class RetryableHostedError extends Error {}
+export class ProviderResponseError extends Error {
+  constructor(
+    message: string,
+    readonly details: Record<string, string | number>,
+    readonly status = 502,
+  ) {
+    super(message);
+  }
+}
+
+class RetryableHostedError extends ProviderResponseError {}
 
 const groqVerdict = z.object({ flagged: z.boolean() }).strict();
 const completeMessage = z.object({
@@ -24,17 +38,34 @@ const completeMessage = z.object({
     .length(1),
 });
 
+function quotaHeaders(response: Response) {
+  const fields: Record<string, number | string> = { providerStatus: response.status };
+  for (const name of [
+    'retry-after',
+    'x-ratelimit-remaining-tokens',
+    'x-ratelimit-remaining-requests',
+  ]) {
+    const value = response.headers.get(name);
+    if (value && /^\d{1,9}$/.test(value)) fields[name] = Number(value);
+  }
+  return fields;
+}
+
 async function checkGroqResponse(response: Response, phase: string) {
   if (response.ok) return;
+  const details = { stage: phase, ...quotaHeaders(response) };
   const invalidJson =
     response.status === 400 &&
     (await response.json().catch(() => null))?.error?.code === 'json_validate_failed';
   await response.body?.cancel().catch(() => undefined);
-  if (response.status === 429)
-    throw new ProviderQuotaError('Groq’s free quota is temporarily exhausted. Try again later.');
+  if (response.status === 429) throw new ProviderQuotaError(details);
+  const message =
+    phase === 'inference'
+      ? 'The model could not start this response. Your message is ready to retry.'
+      : 'The safety check could not finish. Your message is ready to retry.';
   if (invalidJson || [502, 503, 504].includes(response.status))
-    throw new RetryableHostedError(phase);
-  throw new Error(phase);
+    throw new RetryableHostedError(message, details);
+  throw new ProviderResponseError(message, details);
 }
 
 const classification = z.object({ results: z.array(z.object({ flagged: z.boolean() })).length(1) });
@@ -78,9 +109,13 @@ export function hostedProvider(
   client: typeof fetch = fetch,
 ): Provider {
   const gptOss = config.groqFree && config.model === 'openai/gpt-oss-120b';
-  async function check(input: string, signal: AbortSignal) {
+  async function check(
+    input: string,
+    signal: AbortSignal,
+    stage: 'input_moderation' | 'output_moderation',
+  ) {
     if (config.groqFree) {
-      if (Buffer.byteLength(input) > 4200) {
+      if (Buffer.byteLength(input) > groqModerationTextBytes) {
         throw new ProviderPolicyError('This text exceeds the evaluation safety review limit.');
       }
       const response = await client('https://api.groq.com/openai/v1/chat/completions', {
@@ -115,13 +150,16 @@ export function hostedProvider(
           ],
         }),
       });
-      await checkGroqResponse(response, 'Safety service unavailable');
+      await checkGroqResponse(response, stage);
       let verdict;
       try {
         const result = completeMessage.parse(await response.json());
         verdict = groqVerdict.parse(JSON.parse(result.choices[0].message.content));
       } catch {
-        throw new RetryableHostedError('Invalid safety verdict');
+        throw new RetryableHostedError(
+          'The safety check returned an incomplete result. Try again shortly.',
+          { stage, reason: 'invalid_verdict', ...quotaHeaders(response) },
+        );
       }
       if (verdict.flagged)
         throw new ProviderPolicyError('The safety check blocked this request or response.');
@@ -162,26 +200,27 @@ export function hostedProvider(
       lastHealth && lastHealth.expires > Date.now() ? lastHealth.state : 'unknown',
     model: config.model,
     async generate(options) {
-      const { messages, signal, draft, onText } = options;
+      const { messages, signal, draft, onText, verifiedReply, detailed } = options;
       let retryAvailable = config.groqFree === true;
-      async function withRetry<T>(operation: () => Promise<T>): Promise<T> {
+      async function withRetry<T>(operation: (retry: boolean) => Promise<T>): Promise<T> {
         signal.throwIfAborted();
         try {
-          return await operation();
+          return await operation(false);
         } catch (error) {
           if (!retryAvailable || !(error instanceof RetryableHostedError)) throw error;
           retryAvailable = false;
           // Two normal moderation requests and at most one retry fit the Free RPM budget.
           await pause(350, undefined, { signal });
-          return operation();
+          return operation(true);
         }
       }
-      const requestModeration = (text: string) =>
+      const requestModeration = (text: string, stage: 'input_moderation' | 'output_moderation') =>
         withRetry(async () => {
           try {
             await check(
               text,
               config.groqFree ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : signal,
+              stage,
             );
           } catch (error) {
             if (
@@ -190,7 +229,11 @@ export function hostedProvider(
               error.name === 'TimeoutError' &&
               !signal.aborted
             )
-              throw new RetryableHostedError('Safety review timed out');
+              throw new RetryableHostedError(
+                'The safety check timed out. Try again shortly.',
+                { stage, reason: 'timeout' },
+                504,
+              );
             throw error;
           }
         });
@@ -207,7 +250,14 @@ export function hostedProvider(
           throw new ProviderPolicyError(
             'Remove credentials and private keys before using the hosted assistant.',
           );
-        await requestModeration(input);
+        await requestModeration(input, 'input_moderation');
+        if (config.groqFree && !draft && verifiedReply) {
+          await requestModeration(verifiedReply, 'output_moderation');
+          signal.throwIfAborted();
+          onText?.(verifiedReply);
+          record('ready');
+          return { text: verifiedReply };
+        }
         if (config.groqFree && draft) {
           const text = await withRetry(async () => {
             const response = await client(`${config.base}/chat/completions`, {
@@ -233,7 +283,7 @@ export function hostedProvider(
                 },
               }),
             });
-            await checkGroqResponse(response, 'Draft generation unavailable');
+            await checkGroqResponse(response, 'inference');
             try {
               const result = completeMessage.parse(await response.json());
               const candidate = result.choices[0].message.content.trim();
@@ -241,92 +291,163 @@ export function hostedProvider(
               if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
               return candidate;
             } catch {
-              throw new RetryableHostedError('Incomplete draft response');
+              throw new RetryableHostedError(
+                'The model returned an incomplete draft. Try again shortly.',
+                { stage: 'inference', reason: 'invalid_draft' },
+              );
             }
           });
-          await requestModeration(text);
+          await requestModeration(text, 'output_moderation');
           signal.throwIfAborted();
           record('ready');
           return { text };
         }
-        const response = await client(`${config.base}/chat/completions`, {
-          method: 'POST',
-          redirect: 'error',
-          signal,
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.key}` },
-          body: JSON.stringify({
-            model: config.model,
-            messages,
-            stream: true,
-            ...(config.groqFree && { reasoning_effort: gptOss ? 'low' : 'none' }),
-            max_tokens: config.groqFree ? (gptOss ? 620 : 280) : draft ? 2500 : 1000,
-            ...(draft && {
-              response_format: { type: 'json_object' },
-              messages: [
-                ...messages,
-                {
-                  role: 'user',
-                  content: `Return a JSON object using this schema: ${JSON.stringify(draft.schema)}`,
-                },
-              ],
+        const prompt = messages.at(-1)?.content ?? '';
+        const concise =
+          /\b(?:in one sentence|one sentence only|just the answer|briefly|tl;dr)\b/i.test(prompt);
+        const answer = await withRetry(async (retry) => {
+          const outputBudget = concise ? 420 : detailed ? 1350 : 900;
+          const budget = retry ? (concise ? 620 : 1550) : outputBudget;
+          const guidance = retry
+            ? 'Write a complete answer of at most about 240 words. Keep every requested section or artifact. Use short table cells, one brief example per concept, and short question-and-answer pairs. Omit extra introductions and summaries.'
+            : 'Cover each requested part before adding detail. For multipart requests aim for about 300 words total, including tables and code. Keep table cells and examples concise. Stop when all requested parts are complete.';
+          const [first, ...rest] = messages;
+          const inputMessages = !gptOss
+            ? messages
+            : first?.role === 'system'
+              ? [{ ...first, content: first.content + '\n' + guidance }, ...rest]
+              : [{ role: 'system', content: guidance }, ...messages];
+          const response = await client(`${config.base}/chat/completions`, {
+            method: 'POST',
+            redirect: 'error',
+            signal,
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.key}` },
+            body: JSON.stringify({
+              model: config.model,
+              messages: inputMessages,
+              stream: true,
+              ...(gptOss
+                ? {
+                    reasoning_effort: 'low',
+                    max_completion_tokens: budget,
+                  }
+                : { max_tokens: config.groqFree ? 280 : draft ? 2500 : 1000 }),
+              ...(config.groqFree && !gptOss && { reasoning_effort: 'none' }),
+              ...(draft && {
+                response_format: { type: 'json_object' },
+                messages: [
+                  ...messages,
+                  {
+                    role: 'user',
+                    content: `Return a JSON object using this schema: ${JSON.stringify(draft.schema)}`,
+                  },
+                ],
+              }),
             }),
-          }),
+          });
+          if (config.groqFree && !response.ok) await checkGroqResponse(response, 'inference');
+          if (!response.ok || !response.body) {
+            await response.body?.cancel();
+            throw new Error('Hosted model unavailable');
+          }
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          let text = '';
+          let finished = false;
+          let ended = false;
+          const readLine = (line: string) => {
+            if (!line.startsWith('data:')) return;
+            const data = line.slice(5).trim();
+            if (data === '[DONE]') {
+              ended = true;
+              return;
+            }
+            if (ended) throw new Error('Unexpected hosted response data');
+            for (const choice of completion.parse(JSON.parse(data)).choices) {
+              if (choice.finish_reason === 'length' && gptOss)
+                throw new RetryableHostedError(
+                  'The model reached its answer limit before finishing. Your message is ready to retry.',
+                  { stage: 'inference', reason: 'length', budget, ...quotaHeaders(response) },
+                );
+              if (choice.finish_reason && choice.finish_reason !== 'stop')
+                throw new ProviderResponseError(
+                  'The model did not finish the response. Your message is ready to retry.',
+                  {
+                    stage: 'inference',
+                    reason: 'unexpected_finish',
+                    ...quotaHeaders(response),
+                  },
+                );
+              if (choice.finish_reason === 'stop') finished = true;
+              text += choice.delta.content ?? '';
+              if (text.length > 20_000) throw new Error('Hosted response too large');
+            }
+          };
+          try {
+            while (!ended) {
+              const chunk = await reader.read();
+              if (chunk.done) break;
+              buffer += decoder.decode(chunk.value, { stream: true });
+              if (buffer.length > 65_536) throw new Error('Hosted response packet too large');
+              const lines = buffer.split('\n');
+              buffer = lines.pop() ?? '';
+              for (const line of lines) readLine(line);
+            }
+            if (!ended) readLine(buffer + decoder.decode());
+          } catch (error) {
+            if (error instanceof ProviderResponseError || signal.aborted) throw error;
+            throw new RetryableHostedError(
+              'The model response could not be verified as complete. Try again shortly.',
+              {
+                stage: 'inference',
+                reason: 'stream_error',
+                ...quotaHeaders(response),
+              },
+            );
+          } finally {
+            await reader.cancel().catch(() => undefined);
+            reader.releaseLock();
+          }
+          if (!finished || !ended || !text.trim())
+            throw new RetryableHostedError(
+              'The response stream ended before the answer was complete. Try again shortly.',
+              {
+                stage: 'inference',
+                reason: 'incomplete_stream',
+                ...quotaHeaders(response),
+              },
+            );
+          if (gptOss && Buffer.byteLength(text) > groqModerationTextBytes)
+            throw new RetryableHostedError(
+              'The full answer exceeded the safety review size. Your message is ready to retry.',
+              {
+                stage: 'output_moderation',
+                reason: 'text_size',
+                budget,
+              },
+            );
+          return config.groqFree
+            ? conversationProse(text, messages.at(-1)?.content ?? '')
+            : text.trim();
         });
-        if (config.groqFree && !response.ok)
-          await checkGroqResponse(response, 'Hosted model unavailable');
-        if (!response.ok || !response.body) {
-          await response.body?.cancel();
-          throw new Error('Hosted model unavailable');
-        }
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        let text = '';
-        let finished = false;
-        let ended = false;
-        const readLine = (line: string) => {
-          if (!line.startsWith('data:')) return;
-          const data = line.slice(5).trim();
-          if (data === '[DONE]') {
-            ended = true;
-            return;
-          }
-          if (ended) throw new Error('Unexpected hosted response data');
-          for (const choice of completion.parse(JSON.parse(data)).choices) {
-            if (choice.finish_reason && choice.finish_reason !== 'stop')
-              throw new Error('Hosted response incomplete');
-            if (choice.finish_reason === 'stop') finished = true;
-            text += choice.delta.content ?? '';
-            if (text.length > 20_000) throw new Error('Hosted response too large');
-          }
-        };
-        try {
-          while (!ended) {
-            const chunk = await reader.read();
-            if (chunk.done) break;
-            buffer += decoder.decode(chunk.value, { stream: true });
-            if (buffer.length > 65_536) throw new Error('Hosted response packet too large');
-            const lines = buffer.split('\n');
-            buffer = lines.pop() ?? '';
-            for (const line of lines) readLine(line);
-          }
-          if (!ended) readLine(buffer + decoder.decode());
-        } finally {
-          await reader.cancel().catch(() => undefined);
-          reader.releaseLock();
-        }
-        if (!finished || !ended || !text.trim()) throw new Error('Hosted response incomplete');
-        const answer = config.groqFree
-          ? conversationProse(text, messages.at(-1)?.content ?? '')
-          : text.trim();
-        await requestModeration(answer);
+        await requestModeration(answer, 'output_moderation');
         signal.throwIfAborted();
         // Hold hosted output until classification succeeds.
         onText?.(answer);
         record('ready');
         return { text: answer };
       } catch (error) {
-        if (!(error instanceof ProviderPolicyError) && !signal.aborted) record('unavailable');
+        if (
+          !(error instanceof ProviderPolicyError) &&
+          !(error instanceof ProviderQuotaError) &&
+          !(
+            error instanceof ProviderResponseError &&
+            (error.details.reason || error.details.stage !== 'inference')
+          ) &&
+          !signal.aborted
+        )
+          record('unavailable');
         throw error;
       }
     },
