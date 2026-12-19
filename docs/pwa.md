@@ -1,8 +1,8 @@
-# Install SmartStudy AI
+# Install Studora
 
-Open SmartStudy AI over HTTPS in Chrome on desktop or Android. Select **Install app** on the public home page or in Settings. Chrome also offers installation from its address bar or menu when supported. On iPhone or iPad, open the site in Safari, select **Share → Add to Home Screen**, enable **Open as Web App** if shown, and select **Add**. Browser menu wording can vary. Installation is optional and requires no app store.
+Open Studora over HTTPS in Chrome on desktop or Android. Select **Install app** on the public home page or in Settings. Chrome also offers installation from its address bar or menu when supported. On iPhone or iPad, open the site in Safari, select **Share → Add to Home Screen**, enable **Open as Web App** if shown, and select **Add**. Browser menu wording can vary. Installation is optional and requires no app store.
 
-Launch SmartStudy from the app launcher or Home Screen. The app uses the existing account and theme settings in that browser profile. A newly installed app may ask you to sign in separately. Account permissions, eligibility and consent remain server-enforced.
+Launch Studora from the app launcher or Home Screen. The app uses the existing account and theme settings in that browser profile. Because the manifest preserves `id: "/"`, `scope: "/"`, and `start_url: "/"`, existing installations upgrade in place without losing authentication sessions or Web Push subscriptions. On Android Chrome and iOS/iPadOS Home Screens, the OS may continue showing the previous launcher name/icon until the manifest cache refreshes or you remove and re-add the shortcut. Account permissions, eligibility and consent remain server-enforced.
 
 ## Offline and updates
 

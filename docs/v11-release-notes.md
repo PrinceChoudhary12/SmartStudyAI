@@ -1,17 +1,13 @@
-# V11.0.0 Release Preparation — Premium Product Transformation
+# Studora V11.0.0 — Premium Product Transformation (Candidate)
 
 **Status:** Candidate on `feature/premium-product-transformation` (PR #13). **Not merged or deployed.**  
-**Release Gate:** Held until V10.1.0 physical-device push acceptance is completed, final brand name is approved, and PR #13 CI checks are green.
+**Release Gate:** Held until V10.1.0 physical-device push acceptance is completed, final visual review is approved, and PR #13 CI checks are green.
 
-## Brand Identity & Conflict Summary
+## Approved Brand Identity & Naming Note
 
-- **Provisional identity:** `Studora` (_Study smarter. Achieve more._) — public checks show existing student/AI study apps using `Studora` (`studora.app`, `studora.in`, `studora.net`, Play Store, App Store).
-- **Evaluated alternatives:**
-  1. **Foliodesk** — Strongest overall fit with the Folio Crest icon; minor financial back-office overlap (`foliodesk.in`), clean in consumer study apps.
-  2. **Klasis** — Short, memorable, 6 letters; minor similarity to `Klasssi`/`Klassly` in school-comms.
-  3. **Verbena Study** — Cleanest app-store & trademark clearance among the candidates; slightly longer on mobile Home Screens.
-  - _Higher-conflict candidates:_ `Acadence` (active Education ERP/LMS & assessment software), `Studiq` (confusable with India's major StudyIQ platform), `Learnfolio` (active investing education apps).
-  - _Additional low-conflict options:_ `Foliaro`, `Klasen`, `Talenote`.
+- **Approved name (current project & pilot):** `Studora` — _Study smarter. Achieve more._
+- **Previously identified public conflicts:** Existing student/AI study apps also use `Studora` (`studora.app`, `studora.in`, `studora.net`, Play Store, App Store). Approval applies to the current project and pilot branding; legal trademark clearance and exclusive ownership are **not** claimed.
+- **Preserved compatibility identifiers:** GitHub repository `SmartStudyAI`, pilot URL `https://smartstudy-ai-pilot.onrender.com`, manifest `id: "/"`, `scope: "/"`, `start_url: "/"`, and existing database/cookie/API identifiers remain unchanged.
 
 ## Design System & App Icon
 
@@ -27,7 +23,7 @@
 ## Deployment & Rollback Plan (Post-Approval)
 
 1. Verify V10.1.0 physical-device push gate is closed and `v10.1.0` is tagged.
-2. Apply approved final brand name (if replacing `Studora`) and merge PR #13 to `main` after green CI.
+2. Receive final visual approval on PR #13 and merge to `main` after green CI.
 3. No database schema migration is required for V11.0.0 (`13/13` migrations unchanged).
 4. Deploy the merged `main` commit SHA to `smartstudy-ai-pilot` (`srv-dcero9vf3r2c73eq8ka0`) via Render with `Auto-Deploy: Off`, preserving all existing Render environment variables, VAPID keys, and Cloudflare Worker bindings.
 5. **Rollback:** Redeploy the last live `v10.1.0` commit SHA in Render; zero database rollback needed.
