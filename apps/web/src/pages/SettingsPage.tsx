@@ -1,3 +1,4 @@
+import { InstallApp } from '../components/layout/PwaControls';
 import { AccountData } from './AccountData';
 import { Button } from '../components/ui/Button';
 import { Link } from 'react-router-dom';
@@ -44,6 +45,7 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
             ))}
           </div>
         </div>
+        <InstallApp />
       </section>
 
       <section className="settings-section" aria-labelledby="study-preferences-title">

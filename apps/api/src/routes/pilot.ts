@@ -31,6 +31,20 @@ export function mountPilotFrontend(app: Express, directory = resolve('public')) 
       fallthrough: false,
     }),
   );
+  const pwaFiles = ['/sw.js', '/manifest.webmanifest'];
+  app.get(pwaFiles, (req, res, next) => {
+    return res.sendFile(req.path.slice(1), { root: directory }, (error) => {
+      if (error) next(error);
+    });
+  });
+  app.use(
+    '/pwa',
+    express.static(resolve(directory, 'pwa'), {
+      index: false,
+      dotfiles: 'deny',
+      fallthrough: false,
+    }),
+  );
   app.get('/{*route}', (req, res, next) => {
     if (req.path.includes('.') || !req.accepts('html')) return next();
     return res.sendFile('index.html', { root: directory }, (error) => {

@@ -9,6 +9,7 @@ import {
   useNavigate,
 } from 'react-router-dom';
 import { OnboardingLayout } from '../components/layout/OnboardingLayout';
+import { PwaNotices } from '../components/layout/PwaControls';
 import { AppShell } from '../components/layout/AppShell';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { LoginPage } from '../pages/LoginPage';
@@ -488,6 +489,7 @@ function AppRoutes() {
 export default function App() {
   return (
     <BrowserRouter>
+      <PwaNotices />
       <AppRoutes />
     </BrowserRouter>
   );

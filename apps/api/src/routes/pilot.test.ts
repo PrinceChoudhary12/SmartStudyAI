@@ -10,6 +10,10 @@ it('separates API, SPA navigation and immutable assets in the same origin', asyn
   const directory = await mkdtemp(join(tmpdir(), 'smartstudy-pilot-'));
   try {
     await mkdir(join(directory, 'assets'));
+    await mkdir(join(directory, 'pwa'));
+    await writeFile(join(directory, 'sw.js'), 'void 0;');
+    await writeFile(join(directory, 'manifest.webmanifest'), '{}');
+    await writeFile(join(directory, 'pwa', 'offline.html'), '<main>Offline</main>');
     await writeFile(join(directory, 'index.html'), '<main>Pilot test</main>');
     await writeFile(join(directory, 'assets', 'index-hash.js'), 'void 0;');
     const app = express();
@@ -26,6 +30,15 @@ it('separates API, SPA navigation and immutable assets in the same origin', asyn
       'immutable',
     );
     expect((await request(app).get('/assets/missing.js')).status).toBe(404);
+    const worker = await request(app).get('/sw.js');
+    expect(worker.status).toBe(200);
+    expect(worker.type).toMatch(/javascript/);
+    expect(worker.headers['cache-control']).toBe('no-store');
+    expect((await request(app).get('/manifest.webmanifest')).type).toBe(
+      'application/manifest+json',
+    );
+    expect((await request(app).get('/pwa/offline.html')).text).toContain('Offline');
+    expect((await request(app).get('/pwa/missing.png')).status).toBe(404);
     expect((await request(app).get('/.env')).status).toBe(404);
   } finally {
     await rm(directory, { recursive: true, force: true });
