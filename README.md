@@ -4,7 +4,7 @@ SmartStudy AI is a full-stack learning platform for student organization, study 
 
 ## Current status
 
-This version of the source includes the V8 AI Study Assistant milestone. GitHub releases and annotated tags record the published versions. [Release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases)
+The [limited SmartStudy pilot](https://smartstudy-ai-pilot.onrender.com) runs on Render Free and Neon Free. Its study tools are available online. Hosted AI is restricted to one approved adult owner account for private development and testing, with separate per-session processing consent. Community is disabled. The V10 release tag is pending approval. See the [draft V10 release notes](docs/v10-release-notes.md) and [release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases).
 
 ### Verified completion
 
@@ -16,7 +16,7 @@ This version of the source includes the V8 AI Study Assistant milestone. GitHub 
 
 ### V10 production candidate
 
-The production candidate adds administrator controls, strict environment checks, non-root container targets, isolated HTTPS staging, structured operational logs, and guarded delivery workflows. See the [production runbook](docs/production.md), [privacy and moderation procedures](docs/privacy-operations.md), and [hosting review](docs/hosting-review.md). Public deployment and the final release remain approval-gated. See the [card-free pilot runbook](docs/card-free-pilot.md) for a limited preview using private study tools.
+V10 adds administrator controls, strict environment checks, non-root containers, isolated HTTPS staging, request diagnostics, and guarded deployment. The restricted assistant includes professional Markdown, conversation history, bounded response recovery, and a completed-answer counter. See the [architecture](docs/architecture.md), [limited-pilot runbook](docs/card-free-pilot.md), [full-production runbook](docs/production.md), and [privacy and moderation procedures](docs/privacy-operations.md).
 
 ### v9 Community and multiplayer
 
@@ -51,6 +51,8 @@ The release was validated with the project scripts and a live PostgreSQL instanc
 - tag: `v5.0.0`
 
 ## Local development
+
+See the [setup guide](docs/setup.md) for installation and the [operations runbook](docs/operations.md) for incident handling, backup and recovery.
 
 Requirements:
 

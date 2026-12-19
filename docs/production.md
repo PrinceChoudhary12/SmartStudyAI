@@ -1,5 +1,7 @@
 # V10 production engineering
 
+This runbook covers the separate full-production topology. The live limited Render Free pilot and its exact rollback procedure are documented in the [limited-pilot runbook](card-free-pilot.md). The [draft release notes](v10-release-notes.md) distinguish verified pilot behavior from outstanding full-production work.
+
 ## Readiness and remaining gates
 
 | Requirement                          | Status                                                                                                                      |
@@ -7,7 +9,7 @@
 | V9 baseline and existing application | Verified from the annotated V9 release and isolated regression suite.                                                       |
 | Administrative permission checks     | Implemented with password confirmation, transactional audit records, and offline role grants.                               |
 | Privacy and community safety         | Community defaults off in production. Staff, support channels and legal review are pending.                                 |
-| Database and migration               | Eleven additive migrations, isolated staging, and a synthetic backup/restore drill.                                         |
+| Database and migration               | Twelve committed migrations, isolated staging, and a synthetic backup/restore drill.                                        |
 | AI                                   | Same-network-namespace Ollama is supported. Production inference requires an approved host and a new live deployment check. |
 | Performance and accessibility        | Local verification only. Repeat representative load and browser checks on approved staging hardware.                        |
 | Image security                       | Full dependency audits passed. Container advisory evidence is separate and gates deployment artifacts.                      |
@@ -65,6 +67,20 @@ Enable community only after an adult-review process and a staffed moderation and
 
 The production Compose file requires digest references and a TLS certificate/key directory provisioned by the deployment operator. Use the Nginx container UID for access to the key with tightly restricted host permissions. Keep the edge on loopback until the approved firewall and DNS are configured. Separate application and migration database roles. Grant runtime permissions to application tables and sequences, with default grants for future migration-created objects, and limit network paths to the approved host.
 
+## Limited pilot environment reference
+
+| Variables                                                                           | Purpose                                                                                                                                                |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NODE_ENV`, `DEPLOYMENT_MODE`, `PORT`, `APP_NAME`, `LOG_LEVEL`                      | Process and deployment mode. Render supplies the port.                                                                                                 |
+| `WEB_ORIGIN`, `CORS_ORIGIN`, `TRUSTED_PROXY`, `VITE_API_BASE_URL`                   | Browser origin, request trust boundary and build-time API path. Preserve the exact HTTPS origin. Browser-visible variables contain no credentials.     |
+| `DATABASE_URL`, `AUTH_SECRET`, `AUTH_COOKIE_NAME`                                   | Database and session configuration. Keep the URL and signing secret server-side. Use a distinct migration credential.                                  |
+| `AI_PROVIDER`, `AI_COMPATIBLE_BASE_URL`, `AI_COMPATIBLE_MODEL`, `AI_COMPATIBLE_KEY` | Server-side hosted inference settings. Keep the API key in the provider secret store. Defaults should leave AI disabled unless activated deliberately. |
+| `AI_HOSTED_APPROVED`, `AI_GROQ_OWNER_PILOT`, `AI_HOSTED_ACCOUNT_IDS`                | Owner-only scope gates. Populate the allowlist with the exact approved ID. Eligibility and consent remain separate checks.                             |
+| `AI_TIMEOUT_MS`, `AI_DAILY_LIMIT`, `AI_GLOBAL_DAILY_LIMIT`                          | Hosted timeout and usage budgets. Preserve the daily completed-answer allowance and existing separate attempt controls.                                |
+| `COMMUNITY_ENABLED`                                                                 | Keep community disabled in the limited pilot.                                                                                                          |
+
+Use [.env.example](../.env.example) for local defaults and the [card-free deployment guide](card-free-pilot.md) for Render and Neon configuration. See the [privacy operations guide](privacy-operations.md) for account export, deletion and disclosed processing.
+
 ## Administrator and moderation operations
 
 Create a regular account through registration and verify the intended account ID. Grant the administrator role from an authorized operator shell using the checked-out script or the copy at `/app/operator-access.mjs` in the API image. There is no bootstrap password and there is no web endpoint for elevating administrator privileges. The script prevents revoking the final administrator. Grant community moderator access through the existing separate moderation control when an administrator also needs the evidence queue.
@@ -76,6 +92,8 @@ CONFIRM_OPERATOR_CHANGE=yes node scripts/operator-access.mjs grant-admin ACCOUNT
 Administrative operations require the actor's password, a reason and explicit confirmation. They cover adult eligibility, community suspension, account restrictions, restoration of account access, and restoration after a documented moderation hide decision. Restoring account access does not automatically reapprove community access. Use the minimum role appropriate to each duty. Require MFA at an access gateway or SSO layer before publicly exposing administration. The application currently provides password reauthentication.
 
 ## Monitoring and incident response
+
+See the [limited pilot operations and recovery runbook](operations.md) for triage, ownership acceptance, alert routing, retention and rehearsal procedures.
 
 - Probe `/api/live` for the API process and `/api/ready` for bounded database readiness. Probe `/api/inference-health` separately when AI is enabled. An inference outage leaves ordinary study traffic available.
 - Request logs contain a generated request ID, HTTP method, status and duration. They omit request URLs, bodies, cookies, IP addresses and account IDs. Admin-only overview exposes process-local request counters, latency buckets, memory, real account counts and recent AI attempt states.

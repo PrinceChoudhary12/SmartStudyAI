@@ -53,8 +53,6 @@ const identity = (await created.json()).data;
 const early = await send('/admin/overview');
 assert.equal(early.status, 403);
 await early.body.cancel();
-const profile = await send('/community/profile');
-assert.equal((await profile.json()).data.enabled, false);
 
 const onboarding = await send('/profile', 'PUT', {
   educationLevel: 'undergraduate',
@@ -64,6 +62,9 @@ const onboarding = await send('/profile', 'PUT', {
 });
 assert.equal(onboarding.status, 200);
 await onboarding.body.cancel();
+const profile = await send('/community/profile');
+assert.equal(profile.status, 200);
+assert.equal((await profile.json()).data.enabled, false);
 const note = await send('/notes', 'POST', {
   title: 'Vector notes',
   content: 'Synthetic vector study notes for recovery.',
@@ -90,7 +91,7 @@ console.log(
 );
 
 if (process.argv.includes('--load')) {
-  const paths = ['/auth/me', '/subjects', '/notes', '/planner/tasks', '/community/notifications'];
+  const paths = ['/auth/me', '/subjects', '/notes', '/planner/tasks', '/quizzes'];
   for (const concurrency of [1, 5, 15]) {
     const timings = [];
     let errors = 0;
