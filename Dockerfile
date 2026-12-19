@@ -35,7 +35,9 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=10s CMD ["node","-e","fet
 CMD ["node","dist/index.js"]
 
 FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS web
-RUN apk upgrade --no-cache && apk add --no-cache nginx-mainline=1.31.11-r0 curl=8.24.0-r0
+RUN printf '%s\n' https://packages.wolfi.dev/os > /etc/apk/repositories \
+    && apk upgrade --no-cache \
+    && apk add --no-cache nginx-mainline=1.31.11-r0 curl=8.24.0-r0
 COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
 USER 101:101
 COPY --from=build /work/apps/web/dist/ /usr/share/nginx/html/
