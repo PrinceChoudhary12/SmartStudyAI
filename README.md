@@ -4,7 +4,7 @@ SmartStudy AI is a full-stack learning platform for student organization, study 
 
 ## Current status
 
-The [limited SmartStudy pilot](https://smartstudy-ai-pilot.onrender.com) runs on Render Free and Neon Free. Its study tools are available online. Hosted AI is restricted to one approved adult owner account for private development and testing, with separate per-session processing consent. Community is disabled. The product release version is [10.0.0](VERSION). See the [V10 release notes](docs/v10-release-notes.md) and [release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases).
+The [limited SmartStudy pilot](https://smartstudy-ai-pilot.onrender.com) runs on Render Free and Neon Free. Its study tools are available online. Hosted AI is restricted to one approved adult owner account for private development and testing, with separate per-session processing consent. Community is disabled. The live product release is V10.0.0. The [V10.1.0 candidate](VERSION) adds [desktop and mobile installation](docs/pwa.md), a public offline screen, and an [academic calendar with exams, revision planning, and reminders](docs/academic-reminders.md). See the [V10 release notes](docs/v10-release-notes.md) and [release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases).
 
 ### Verified completion
 

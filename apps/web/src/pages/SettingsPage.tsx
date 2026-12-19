@@ -1,3 +1,4 @@
+import { InstallApp } from '../components/layout/PwaControls';
 import { AccountData } from './AccountData';
 import { Button } from '../components/ui/Button';
 import { Link } from 'react-router-dom';
@@ -44,6 +45,7 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
             ))}
           </div>
         </div>
+        <InstallApp />
       </section>
 
       <section className="settings-section" aria-labelledby="study-preferences-title">
@@ -85,6 +87,12 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
         </div>
       </section>
 
+      <section className="settings-section">
+        <h3>Academic notifications</h3>
+        <Link to="/notifications/settings" className="btn btn-secondary">
+          Notification settings
+        </Link>
+      </section>
       <AccountData />
       <section className="settings-section" aria-labelledby="security-title">
         <div className="section-heading">

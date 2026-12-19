@@ -80,6 +80,27 @@ privacyRouter.post(
               take: 501,
               select: { id: true, conversationId: true, role: true, text: true, createdAt: true },
             }),
+            tx.academicEvent.findMany({ where: { userId }, take: 501 }),
+            tx.academicReminder.findMany({
+              where: { userId },
+              take: 501,
+              select: {
+                eventId: true,
+                kind: true,
+                rule: true,
+                scheduledAt: true,
+                state: true,
+                deliveredAt: true,
+                readAt: true,
+                dismissedAt: true,
+              },
+            }),
+            tx.notificationPreferences.findMany({ where: { userId }, take: 501 }),
+            tx.pushDevice.findMany({
+              where: { userId },
+              take: 501,
+              select: { label: true, createdAt: true },
+            }),
             tx.aiDraft.findMany({ where: { userId }, take: 501 }),
             tx.aiRequest.findMany({
               where: { userId },
@@ -118,6 +139,10 @@ privacyRouter.post(
             'achievements',
             'aiConversations',
             'aiMessages',
+            'academicEvents',
+            'academicReminders',
+            'notificationPreferences',
+            'notificationDevices',
             'aiDrafts',
             'aiUsage',
           ];

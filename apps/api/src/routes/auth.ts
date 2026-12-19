@@ -1,3 +1,5 @@
+import { academicDeviceCookie } from './academicDevices.js';
+import { verifyAuthToken } from '../lib/auth.js';
 import { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -165,7 +167,19 @@ authRouter.post('/auth/login', credentialLimiter, async (req, res) => {
   });
 });
 
-authRouter.post('/auth/logout', (_req, res) => {
+authRouter.post('/auth/logout', async (req, res) => {
+  const deviceId = req.cookies?.[academicDeviceCookie];
+  const token = req.cookies?.[env.AUTH_COOKIE_NAME];
+  if (typeof deviceId === 'string' && typeof token === 'string') {
+    try {
+      const { userId } = verifyAuthToken(token);
+      await prisma.pushDevice.deleteMany({ where: { id: deviceId, userId } });
+    } catch {
+      // The session still clears when a token has expired or the database is unreachable.
+    }
+  }
+  const { httpOnly, secure, sameSite, path } = getCookieOptions();
+  res.clearCookie(academicDeviceCookie, { httpOnly, secure, sameSite, path });
   clearAuthCookie(res);
   return res.status(200).json({
     success: true,

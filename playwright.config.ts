@@ -12,11 +12,15 @@ export default defineConfig({
   timeout: 90_000,
   use: {
     baseURL: web,
-    channel: process.env.PLAYWRIGHT_CHANNEL,
+    channel: process.env.PLAYWRIGHT_CHANNEL || 'chromium',
     actionTimeout: 8000,
     reducedMotion: 'reduce',
   },
   webServer: [
+    {
+      command: 'node scripts/pwa-preview.mjs',
+      url: 'http://127.0.0.1:55470/api/ready',
+    },
     {
       command: `node --input-type=module -e 'import { app } from "./apps/api/dist/app.js"; app.listen(55468, "127.0.0.1");'`,
       url: `${api}/api/health`,

@@ -1,3 +1,4 @@
+import { InstallApp } from '../components/layout/PwaControls';
 import { GuestHeader } from '../components/layout/GuestHeader';
 import { Link, useLocation } from 'react-router-dom';
 
@@ -58,6 +59,7 @@ export function PublicPage() {
                 <Link to="/register" className="btn btn-primary">
                   Create a study account
                 </Link>
+                <InstallApp />
               </div>
             </section>
             <section aria-label="Study tools" className="public-study-features">

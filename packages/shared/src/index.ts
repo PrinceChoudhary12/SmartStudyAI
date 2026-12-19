@@ -41,3 +41,5 @@ export type {
 
 export const APP_NAME = 'SmartStudy AI';
 export const DEFAULT_ENVIRONMENT = 'development';
+
+export * from './academic.js';

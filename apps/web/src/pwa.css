@@ -1,0 +1,51 @@
+.pwa-install {
+  display: grid;
+  justify-items: start;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.pwa-install-instructions {
+  margin: 0;
+  max-width: 28rem;
+  font-size: 0.875rem;
+}
+
+.pwa-notice {
+  margin: 0;
+  padding: 0.55rem max(1rem, env(safe-area-inset-right)) 0.55rem
+    max(1rem, env(safe-area-inset-left));
+  background: #e1f2ec;
+  color: #173a31;
+  font-size: 0.875rem;
+}
+
+.pwa-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.pwa-update p {
+  margin: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .pwa-notice {
+    background: #203b32;
+    color: #e0f4ec;
+  }
+}
+
+@media (display-mode: standalone) {
+  body {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
+
+  .app-shell .sidebar {
+    padding-top: max(1rem, env(safe-area-inset-top));
+  }
+}

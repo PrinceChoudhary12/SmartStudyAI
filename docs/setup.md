@@ -60,5 +60,6 @@ pnpm --dir apps/api exec prisma migrate deploy
 pnpm --dir apps/api exec prisma migrate status
 pnpm test
 pnpm exec playwright install chromium
+pnpm build
 pnpm test:browser
 ```
