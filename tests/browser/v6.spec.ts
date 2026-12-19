@@ -751,6 +751,7 @@ test('eligible students collaborate privately and a moderator can review a repor
     await expect(b.getByText(/^<script>vector/)).toBeVisible();
     await b.getByLabel('Message', { exact: true }).fill('Let’s practice vectors.');
     await b.getByRole('button', { name: 'Send message', exact: true }).click();
+    await expect(b.getByText('Let’s practice vectors.')).toBeVisible();
     await page.reload();
     await expect(page.getByText('Let’s practice vectors.')).toBeVisible();
     const denied = await c.request.get(`${communityApi}/community/messages/${thread}`);
@@ -774,6 +775,7 @@ test('eligible students collaborate privately and a moderator can review a repor
     await page.getByLabel('Group workspace view').selectOption('discussion');
     await page.getByLabel('Write a discussion post').fill('A vector has a magnitude.');
     await page.getByRole('button', { name: 'Post discussion' }).click();
+    await expect(page.getByText('A vector has a magnitude.')).toBeVisible();
     await b.reload();
     await expect(b.getByText('A vector has a magnitude.')).toBeVisible();
     await b.getByRole('button', { name: 'Read or write replies' }).click();
