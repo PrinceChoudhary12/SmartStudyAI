@@ -1,5 +1,5 @@
 export const config = {
-  appName: 'SmartStudy AI',
+  appName: 'Studora',
   defaultPort: 5000,
   defaultFrontendUrl: 'http://localhost:5173',
 };

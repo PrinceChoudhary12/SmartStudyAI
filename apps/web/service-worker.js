@@ -94,10 +94,10 @@ self.addEventListener('push', (event) => {
     { action: 'read', title: 'Mark as read' },
   ].slice(0, self.Notification?.maxActions ?? 0);
   event.waitUntil(
-    self.registration.showNotification('SmartStudy AI', {
+    self.registration.showNotification('Studora', {
       body: isTest
         ? 'This device received a test notification.'
-        : 'You have an academic reminder. Open SmartStudy to view it.',
+        : 'You have an academic reminder. Open Studora to view it.',
       icon: '/pwa/icon-192.png',
       tag: reminderId ? `academic-${reminderId}` : 'academic-test',
       data: { reminderId },
