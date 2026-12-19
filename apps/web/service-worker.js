@@ -87,6 +87,7 @@ self.addEventListener('push', (event) => {
       : null;
   const isTest = payload?.test === true;
   if (!reminderId && !isTest) return;
+  if (self.Notification?.permission !== 'granted') return;
   const actions = [
     { action: 'open', title: 'Open reminder' },
     { action: 'snooze', title: 'Snooze' },

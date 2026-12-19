@@ -12,7 +12,7 @@ export default defineConfig({
   timeout: 90_000,
   use: {
     baseURL: web,
-    channel: process.env.PLAYWRIGHT_CHANNEL,
+    channel: process.env.PLAYWRIGHT_CHANNEL || 'chromium',
     actionTimeout: 8000,
     reducedMotion: 'reduce',
   },
