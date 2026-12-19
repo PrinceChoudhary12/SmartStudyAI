@@ -31,7 +31,7 @@ export default function App() {
         setError(
           requestError instanceof Error
             ? requestError.message
-            : 'Unable to reach the SmartStudy AI backend.',
+            : 'Unable to reach the Studora backend.',
         );
       }
     };
@@ -43,7 +43,7 @@ export default function App() {
     <main className="app-shell">
       <section className="hero-card">
         <p className="eyebrow">Learning platform foundation</p>
-        <h1>SmartStudy AI</h1>
+        <h1>Studora</h1>
         <div className="status-row">
           <span className={`status-badge ${status}`}>
             {status === 'loading' ? 'Checking' : status}

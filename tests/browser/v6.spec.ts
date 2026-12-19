@@ -204,7 +204,7 @@ test('signed-in routes fit seven widths in both themes', async ({ page }) => {
   await onboard(page);
   await page.setViewportSize({ width: 375, height: 900 });
   await expect(page.getByRole('heading', { name: /Study overview/ })).toBeVisible();
-  const menuToggle = page.locator('[aria-controls="workspace-sidebar"]');
+  const menuToggle = page.locator('header.topbar [aria-controls="workspace-sidebar"]');
   const firstNavigationItem = page
     .getByRole('navigation', { name: 'Main navigation' })
     .getByRole('button')
@@ -555,7 +555,7 @@ test('the owner eligibility form requires a checkbox and keeps hosted consent se
   await page.goto('/assistant');
   const checkbox = page.getByRole('checkbox', { name: 'I confirm that I am 18 or older.' });
   await expect(checkbox).not.toBeChecked();
-  await page.getByLabel('Confirm your SmartStudy password').fill('synthetic-password');
+  await page.getByLabel('Confirm your Studora password').fill('synthetic-password');
   await page.getByRole('button', { name: 'Confirm eligibility' }).click();
   expect(attested).toBe(false);
   await checkbox.check();
@@ -959,17 +959,17 @@ test('public landing and information pages work with keyboard and mobile viewpor
 }) => {
   await page.setViewportSize({ width: 375, height: 900 });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Make time for better study.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Study smarter. Achieve more.' })).toBeVisible();
   await page.getByRole('link', { name: 'Privacy information' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Privacy information' })).toBeVisible();
   await page.getByRole('link', { name: 'Terms of use' }).press('Enter');
-  await expect(page.getByRole('heading', { name: 'Use of SmartStudy AI' })).toBeVisible();
-  await page.getByRole('link', { name: 'SmartStudy AI', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Use of Studora' })).toBeVisible();
+  await page.getByRole('link', { name: 'Studora', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     .toBe(true);
-  await page.getByRole('link', { name: 'Create a study account' }).click();
+  await page.getByRole('link', { name: 'Create a free account' }).click();
   await expect(page).toHaveURL('/register');
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });

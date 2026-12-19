@@ -424,7 +424,7 @@ export function NotificationSettingsPage() {
         <h3>Connected devices</h3>
         <p>
           Push has best-effort timing. Lock-screen notifications use generic text. On iPhone or
-          iPad, open SmartStudy from your Home Screen before connecting.
+          iPad, open Studora from your Home Screen before connecting.
         </p>
         {!push?.publicKey && <p>Device delivery is unavailable on this deployment.</p>}
         {push?.publicKey && !supported() && (

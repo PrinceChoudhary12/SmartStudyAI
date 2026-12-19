@@ -11,14 +11,14 @@ test('built PWA serves a private-data-free offline shell and reconnects', async 
   context,
 }) => {
   await page.goto(preview);
-  await expect(page.getByRole('heading', { name: 'Make time for better study.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Study smarter. Achieve more.' })).toBeVisible();
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
 
   const manifest = await (await page.request.get(`${preview}/manifest.webmanifest`)).json();
-  expect(manifest).toMatchObject({ name: 'SmartStudy AI', start_url: '/', display: 'standalone' });
+  expect(manifest).toMatchObject({ name: 'Studora', start_url: '/', display: 'standalone' });
   for (const icon of manifest.icons) {
     const size = await page.evaluate(async (src: string) => {
       const image = new Image();
@@ -45,7 +45,7 @@ test('built PWA serves a private-data-free offline shell and reconnects', async 
   });
   expect(cachePaths).toContain('/pwa/offline.html');
   expect(cachePaths.some((path) => path.startsWith('/assets/'))).toBe(true);
-  expect(cachePaths.every((path) => /^\/(assets|pwa)\//.test(path))).toBe(true);
+  expect(cachePaths.every((path) => /^\/(assets|pwa|brand)\//.test(path))).toBe(true);
 
   await context.setOffline(true);
   await expect(page.getByRole('status').filter({ hasText: 'You’re offline' })).toBeVisible();
@@ -167,7 +167,7 @@ test('a new worker waits for explicit approval and keeps one prior asset generat
     const navigation = page.waitForEvent('framenavigated');
     await button.click();
     await navigation;
-    await expect(page.getByRole('heading', { name: 'Make time for better study.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Study smarter. Achieve more.' })).toBeVisible();
     const keys = await page.evaluate(() => caches.keys());
     expect(keys).toContain('smartstudy-public-pwa-test-next');
     expect(keys.filter((key) => key.startsWith('smartstudy-public-'))).toHaveLength(2);

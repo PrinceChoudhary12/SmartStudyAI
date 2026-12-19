@@ -122,5 +122,5 @@ test('a simulated push displays only a generic lock-screen notification', async 
         );
       }),
     )
-    .toEqual([['SmartStudy AI', 'You have an academic reminder. Open SmartStudy to view it.']]);
+    .toEqual([['Studora', 'You have an academic reminder. Open Studora to view it.']]);
 });

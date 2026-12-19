@@ -64,9 +64,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
       <div className="auth-content">
         <section className="auth-panel" aria-labelledby="auth-title">
           <h1 id="auth-title">Welcome back</h1>
-          <p className="page-description">
-            Sign in to continue using your SmartStudy AI workspace.
-          </p>
+          <p className="page-description">Sign in to continue to your Studora workspace.</p>
 
           <form onSubmit={handleSubmit} className="auth-form">
             <label>

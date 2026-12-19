@@ -67,7 +67,7 @@ export function RegisterPage({ onAuthenticated }: RegisterPageProps) {
         <section className="auth-panel" aria-labelledby="auth-title">
           <h1 id="auth-title">Create your account</h1>
           <p className="page-description">
-            Start building your study routine with a secure SmartStudy AI account.
+            Start building your study routine with a private Studora account.
           </p>
 
           <form onSubmit={handleSubmit} className="auth-form">

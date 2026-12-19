@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import type { NavItem } from '../../app/App';
+import { BrandMark } from '../ui/BrandMark';
 import { WorkspaceIcon } from '../ui/WorkspaceIcon';
 import { IconButton } from '../ui/IconButton';
 import { ThemeToggle } from '../ui/ThemeToggle';
@@ -73,10 +74,8 @@ export function AppShell({
         }}
       >
         <div className="brand-block">
-          <span className="brand-mark" aria-hidden="true">
-            <WorkspaceIcon name="subjects" />
-          </span>
-          <span className="brand-name">SmartStudy AI</span>
+          <BrandMark size={28} />
+          <span className="brand-name">Studora</span>
         </div>
 
         <nav aria-label="Main navigation">
@@ -208,6 +207,38 @@ export function AppShell({
         <main className="page-content" id="workspace-content" tabIndex={-1}>
           {children}
         </main>
+
+        <nav className="mobile-bottom-nav" aria-label="Quick navigation">
+          {(
+            [
+              ['dashboard', 'Home'],
+              ['calendar', 'Calendar'],
+              ['study', 'Focus'],
+              ['planner', 'Planner'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={`mobile-bottom-item ${activePage === id ? 'active' : ''}`}
+              onClick={() => onNavigate(id)}
+              aria-current={activePage === id ? 'page' : undefined}
+            >
+              <WorkspaceIcon name={id} />
+              <span>{label}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className={`mobile-bottom-item ${mobileOpen ? 'active' : ''}`}
+            onClick={() => onMobileOpenChange(!mobileOpen)}
+            aria-controls="workspace-sidebar"
+            aria-expanded={mobileOpen}
+          >
+            <WorkspaceIcon name="menu" />
+            <span>More</span>
+          </button>
+        </nav>
       </div>
     </div>
   );

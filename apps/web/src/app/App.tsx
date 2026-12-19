@@ -417,7 +417,7 @@ function AppRoutes() {
   if (authLoading) {
     return (
       <main className="guest-surface startup-state">
-        <LoadingState label="Opening SmartStudy AI…" />
+        <LoadingState label="Opening Studora…" />
       </main>
     );
   }
