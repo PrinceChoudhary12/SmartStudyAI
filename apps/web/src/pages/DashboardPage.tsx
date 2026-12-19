@@ -1,3 +1,4 @@
+import { AcademicOverview } from '../components/layout/AcademicOverview';
 import { WorkspaceIcon } from '../components/ui/WorkspaceIcon';
 import { ProgressSnapshot } from './ProgressPages';
 import { useEffect, useMemo, useState } from 'react';
@@ -359,6 +360,7 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
         </div>
       </section>
 
+      <AcademicOverview />
       <ProgressSnapshot />
       <section className="dashboard-stats" aria-label="Study summary">
         <article>

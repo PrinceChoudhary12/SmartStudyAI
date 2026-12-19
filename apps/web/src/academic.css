@@ -1,0 +1,154 @@
+.academic-panel {
+  min-width: 0;
+  padding: clamp(0.8rem, 2vw, 1.25rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+}
+.academic-panel h3,
+.academic-panel h4 {
+  margin: 0 0 0.5rem;
+}
+.academic-panel p {
+  margin: 0.4rem 0;
+}
+.academic-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.75rem;
+}
+.academic-page :is(label, input, select, textarea) {
+  min-width: 0;
+}
+.academic-page label {
+  display: grid;
+  gap: 0.25rem;
+}
+.academic-page label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.academic-page :is(input:not([type='checkbox']), select, textarea) {
+  width: 100%;
+  padding: 0.55rem;
+  font: inherit;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+}
+.academic-page fieldset {
+  border: 1px solid var(--border);
+  min-width: 0;
+  border-radius: var(--radius-control);
+  margin: 0;
+}
+.academic-form,
+.academic-event-details {
+  display: grid;
+  gap: 0.55rem;
+}
+.academic-form fieldset {
+  display: grid;
+  gap: 0.45rem;
+}
+.academic-actions,
+.academic-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.academic-action-row {
+  justify-content: space-between;
+}
+.academic-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+.academic-weekday {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+.academic-grid button {
+  display: grid;
+  place-items: center;
+  gap: 0.15rem;
+  min-width: 0;
+  min-height: 2.6rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+.academic-grid button[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.academic-grid button[aria-current='date'] strong {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.academic-grid button span {
+  font-size: 0.75rem;
+  color: var(--primary);
+}
+.academic-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.academic-list li {
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.academic-list li:last-child {
+  border-bottom: 0;
+}
+.academic-event-button {
+  display: grid;
+  gap: 0.3rem;
+  width: 100%;
+  padding: 0.45rem;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  border-radius: var(--radius-control);
+}
+.academic-event-button:hover,
+.academic-highlight {
+  background: var(--primary-soft);
+}
+.academic-event-button > span,
+.academic-event-details span {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+.academic-subject-color {
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  margin-right: 0.4rem;
+}
+.academic-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.academic-bell {
+  position: relative;
+}
+.academic-bell span {
+  font-size: 0.7rem;
+  padding-left: 0.15rem;
+}
+.academic-overview .academic-fields {
+  margin-top: 0.55rem;
+}

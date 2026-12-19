@@ -87,6 +87,12 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
         </div>
       </section>
 
+      <section className="settings-section">
+        <h3>Academic notifications</h3>
+        <Link to="/notifications/settings" className="btn btn-secondary">
+          Notification settings
+        </Link>
+      </section>
       <AccountData />
       <section className="settings-section" aria-labelledby="security-title">
         <div className="section-heading">

@@ -9,6 +9,12 @@ import {
   useNavigate,
 } from 'react-router-dom';
 import { OnboardingLayout } from '../components/layout/OnboardingLayout';
+import { AcademicCalendarPage } from '../pages/AcademicCalendarPage';
+import {
+  AcademicBell,
+  AcademicNotificationsPage,
+  NotificationSettingsPage,
+} from '../pages/AcademicNotifications';
 import { PwaNotices } from '../components/layout/PwaControls';
 import { AppShell } from '../components/layout/AppShell';
 import { LoadingState } from '../components/feedback/LoadingState';
@@ -86,6 +92,7 @@ const navItems: NavItem[] = [
     path: '/assistant',
     group: 'Learn',
   },
+  { id: 'calendar', label: 'Calendar', path: '/calendar', group: 'Organize' },
   {
     id: 'planner',
     label: 'Study Planner',
@@ -248,7 +255,12 @@ function ProtectedLayout({
       mobileOpen={mobileOpen}
       onMobileOpenChange={setMobileOpen}
       userName={user.name}
-      headerAction={<NotificationBell revision={communityRevision} />}
+      headerAction={
+        <>
+          <AcademicBell />
+          <NotificationBell revision={communityRevision} />
+        </>
+      }
     >
       <Routes>
         <Route
@@ -272,6 +284,10 @@ function ProtectedLayout({
           element={<ProfilePage user={user} onProfileUpdated={onProfileUpdated} />}
         />
         <Route path="/study" element={<StudyPage />} />
+        <Route path="/calendar" element={<AcademicCalendarPage key="calendar" />} />
+        <Route path="/exams" element={<AcademicCalendarPage key="exams" exams />} />
+        <Route path="/notifications" element={<AcademicNotificationsPage />} />
+        <Route path="/notifications/settings" element={<NotificationSettingsPage />} />
         <Route path="/planner" element={<PlannerPage />} />
         <Route path="/mood" element={<MoodPage />} />
         <Route path="/quizzes" element={<QuizzesPage />} />
@@ -323,6 +339,14 @@ function ProtectedLayout({
 
 function AppRoutes() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const requested = new URLSearchParams(location.search).get('returnTo');
+  const afterLogin =
+    requested &&
+    /^\/notifications(?:\?(?:reminder=[\w-]{1,100})(?:&action=(?:read|snooze))?)?$/.test(requested)
+      ? requested
+      : '/';
+  const returnQuery = afterLogin === '/' ? '' : `?returnTo=${encodeURIComponent(afterLogin)}`;
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authUnavailable, setAuthUnavailable] = useState(false);
@@ -377,6 +401,13 @@ function AppRoutes() {
     } catch {
       // ignore logout errors so the UI still clears the local session state
     } finally {
+      if ('serviceWorker' in navigator) {
+        void navigator.serviceWorker
+          .getRegistration()
+          .then((registration) => registration?.pushManager?.getSubscription())
+          .then((subscription) => subscription?.unsubscribe())
+          .catch(() => undefined);
+      }
       if (user && !user.onboardingComplete) clearOnboardingDraft(user.id);
       setUser(null);
       navigate('/login', { replace: true });
@@ -424,7 +455,7 @@ function AppRoutes() {
         path="/login"
         element={
           user ? (
-            <Navigate to={user.onboardingComplete ? '/' : '/setup'} replace />
+            <Navigate to={user.onboardingComplete ? afterLogin : '/setup' + returnQuery} replace />
           ) : (
             <LoginPage
               onAuthenticated={async () => {
@@ -438,7 +469,7 @@ function AppRoutes() {
         path="/register"
         element={
           user ? (
-            <Navigate to={user.onboardingComplete ? '/' : '/setup'} replace />
+            <Navigate to={user.onboardingComplete ? afterLogin : '/setup' + returnQuery} replace />
           ) : (
             <RegisterPage
               onAuthenticated={async () => {
@@ -454,7 +485,7 @@ function AppRoutes() {
           !user ? (
             <Navigate to="/login" replace />
           ) : user.onboardingComplete ? (
-            <Navigate to="/" replace />
+            <Navigate to={afterLogin} replace />
           ) : (
             <OnboardingLayout
               theme={theme}
@@ -478,7 +509,15 @@ function AppRoutes() {
               updateTheme={updateTheme}
             />
           ) : (
-            <Navigate to={user ? '/setup' : '/login'} replace />
+            <Navigate
+              to={
+                (user ? '/setup' : '/login') +
+                (location.pathname === '/notifications'
+                  ? `?returnTo=${encodeURIComponent(location.pathname + location.search)}`
+                  : '')
+              }
+              replace
+            />
           )
         }
       />

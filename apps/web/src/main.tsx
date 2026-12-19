@@ -4,6 +4,7 @@ import App from './app/App';
 import { startPwa } from './lib/pwa';
 import './styles.css';
 import './pwa.css';
+import './academic.css';
 
 startPwa();
 

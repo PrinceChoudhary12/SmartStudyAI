@@ -1,4 +1,4 @@
-/* global self, caches, fetch, Request, Response, URL, BUILD */
+/* global self, caches, fetch, Request, Response, URL, URLSearchParams, BUILD */
 const prefix = 'smartstudy-public-';
 const cacheName = prefix + BUILD.version;
 const offline = '/pwa/offline.html';
@@ -72,4 +72,48 @@ self.addEventListener('fetch', (event) => {
       })(),
     );
   }
+});
+
+self.addEventListener('push', (event) => {
+  let payload;
+  try {
+    payload = event.data?.json();
+  } catch {
+    return;
+  }
+  const reminderId =
+    typeof payload?.reminderId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(payload.reminderId)
+      ? payload.reminderId
+      : null;
+  const isTest = payload?.test === true;
+  if (!reminderId && !isTest) return;
+  const actions = [
+    { action: 'open', title: 'Open reminder' },
+    { action: 'snooze', title: 'Snooze' },
+    { action: 'read', title: 'Mark as read' },
+  ].slice(0, self.Notification?.maxActions ?? 0);
+  event.waitUntil(
+    self.registration.showNotification('SmartStudy AI', {
+      body: isTest
+        ? 'This device received a test notification.'
+        : 'You have an academic reminder. Open SmartStudy to view it.',
+      icon: '/pwa/icon-192.png',
+      tag: reminderId ? `academic-${reminderId}` : 'academic-test',
+      data: { reminderId },
+      ...(reminderId && actions.length ? { actions } : {}),
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const reminderId = event.notification.data?.reminderId;
+  const params = new URLSearchParams();
+  if (typeof reminderId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(reminderId)) {
+    params.set('reminder', reminderId);
+    if (event.action === 'snooze' || event.action === 'read') params.set('action', event.action);
+  }
+  const url = new URL('/notifications', self.location.origin);
+  url.search = params.toString();
+  event.waitUntil(self.clients.openWindow(url.href));
 });

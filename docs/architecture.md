@@ -25,3 +25,7 @@ The limited pilot serves the React UI and Express API on one Render HTTPS origin
 5. Conversation history and drafts are scoped to their owner. The web app renders Markdown, math, and code as safe UI elements. AI and community remain restricted independently.
 
 See the [assistant guide](assistant.md) for consent, provider data controls, and rollback procedures.
+
+## Academic calendar and reminders
+
+Academic events and reminder jobs are scoped by account and stored in PostgreSQL. The existing same-origin API serves the calendar, exam scheduler, notification centre, and preferences. The PWA worker keeps a public-asset cache and handles generic Web Push separately from network-only account traffic. A protected GitHub Actions workflow uses a dedicated database role to process due jobs without polling Render. See the [academic reminders runbook](academic-reminders.md) for the lease, retry, time-zone, and deployment model.
