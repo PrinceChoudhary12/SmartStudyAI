@@ -177,7 +177,7 @@ async function runJob(id: string, token: string, now: Date, send: Sender) {
     data: {
       state: scheduledRetry ? 'pending' : 'delivered',
       availableAt: next,
-      deliveredAt: now,
+      ...(scheduledRetry ? {} : { deliveredAt: now }),
       claimToken: null,
       leaseUntil: null,
     },
@@ -191,6 +191,7 @@ export async function dispatchAcademicReminders(now = new Date(), send: Sender =
       state: { in: ['pending', 'claimed'] },
       OR: [
         { expiresAt: { lte: now } },
+        { state: 'pending', attempts: { gte: maxAttempts } },
         { attempts: { gte: maxAttempts }, leaseUntil: { lte: now } },
       ],
     },

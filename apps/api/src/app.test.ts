@@ -2578,4 +2578,243 @@ describe('Academic reminders and scheduling', () => {
       await prisma.user.deleteMany({ where: { id: owner.id } });
     }
   });
+
+  it('dispatches via authenticated internal endpoint without leaking private data', async () => {
+    const owner = await academicOwner();
+    const path = '/api/internal/academic-reminders/dispatch';
+    const secret = randomUUID().replaceAll('-', '').repeat(2);
+    const at = new Date(Date.now() - 60_000);
+    vi.stubEnv('ACADEMIC_SCHEDULER_ENABLED', 'true');
+    vi.stubEnv('ACADEMIC_SCHEDULER_SECRET', secret);
+    vi.stubEnv('PUSH_VAPID_PUBLIC_KEY', 'A'.repeat(87));
+    vi.stubEnv('PUSH_VAPID_PRIVATE_KEY', 'B'.repeat(43));
+    vi.stubEnv('PUSH_VAPID_SUBJECT', 'mailto:ops@example.test');
+    try {
+      await prisma.academicEvent.create({
+        data: {
+          userId: owner.id,
+          title: 'Private Confidential Exam Title',
+          kind: 'exam',
+          startsAt: new Date(Date.now() + 3600_000),
+          topics: [],
+          reminders: {
+            create: {
+              userId: owner.id,
+              kind: 'exam',
+              scheduledAt: at,
+              availableAt: at,
+              expiresAt: new Date(Date.now() + 3600_000),
+            },
+          },
+        },
+      });
+      const response = await request(app).post(path).set('Authorization', `Bearer ${secret}`);
+      expect(response.status).toBe(200);
+      expect(response.body.success).toBe(true);
+      expect(response.body.data).toMatchObject({ claimed: 1, delivered: 1, failed: 0 });
+      expect(response.text).not.toContain('Private Confidential Exam Title');
+      expect(response.text).not.toContain(secret);
+      expect(response.text).not.toContain(owner.email);
+    } finally {
+      vi.unstubAllEnvs();
+      await prisma.user.deleteMany({ where: { id: owner.id } });
+    }
+  });
+
+  it('recovers stale leases, expires exhausted pending jobs, and avoids duplicate sends per device', async () => {
+    const owner = await academicOwner();
+    const at = new Date('2030-05-01T12:00:00Z');
+    try {
+      await prisma.notificationPreferences.create({
+        data: { userId: owner.id, pushEnabled: true },
+      });
+      const firstDevice = await prisma.pushDevice.create({
+        data: {
+          userId: owner.id,
+          endpoint: `https://fcm.googleapis.com/fcm/send/${randomUUID()}`,
+          label: 'Device One',
+          p256dh: 'fixture-one',
+          auth: 'auth-one',
+          sessionVersion: 0,
+        },
+      });
+      const secondDevice = await prisma.pushDevice.create({
+        data: {
+          userId: owner.id,
+          endpoint: `https://fcm.googleapis.com/fcm/send/${randomUUID()}`,
+          label: 'Device Two',
+          p256dh: 'fixture-two',
+          auth: 'auth-two',
+          sessionVersion: 0,
+        },
+      });
+      const stale = await prisma.academicReminder.create({
+        data: {
+          userId: owner.id,
+          kind: 'exam',
+          state: 'claimed',
+          claimToken: 'expired-lease-token',
+          leaseUntil: new Date(+at - 60_000),
+          attempts: 1,
+          scheduledAt: at,
+          availableAt: at,
+          expiresAt: new Date(+at + 60 * 60_000),
+        },
+      });
+      const stuckPending = await prisma.academicReminder.create({
+        data: {
+          userId: owner.id,
+          kind: 'exam',
+          state: 'pending',
+          attempts: 3,
+          scheduledAt: at,
+          availableAt: at,
+          expiresAt: new Date(+at + 60 * 60_000),
+        },
+      });
+      const sentTo: string[] = [];
+      const sender = vi.fn(async (device: { endpoint: string }) => {
+        sentTo.push(device.endpoint);
+        if (device.endpoint === firstDevice.endpoint) return 'accepted';
+        if (sentTo.filter((url) => url === secondDevice.endpoint).length === 1) return 'temporary';
+        return 'accepted';
+      });
+      const firstRun = await dispatchAcademicReminders(at, sender);
+      expect(firstRun).toMatchObject({ claimed: 1, expired: 1, retry: 1, failed: 0 });
+      expect(
+        (await prisma.academicReminder.findUniqueOrThrow({ where: { id: stuckPending.id } })).state,
+      ).toBe('expired');
+      expect(
+        await prisma.academicReminder.findUniqueOrThrow({ where: { id: stale.id } }),
+      ).toMatchObject({
+        state: 'pending',
+        deliveredAt: null,
+        attempts: 2,
+      });
+      expect(sentTo.sort()).toEqual([firstDevice.endpoint, secondDevice.endpoint].sort());
+
+      sentTo.length = 0;
+      await dispatchAcademicReminders(new Date(+at + 11 * 60_000), sender);
+      // Device One was already accepted and must not receive a duplicate push on retry.
+      expect(sentTo).toEqual([secondDevice.endpoint]);
+      expect(
+        (await prisma.academicReminder.findUniqueOrThrow({ where: { id: stale.id } })).state,
+      ).toBe('delivered');
+    } finally {
+      await prisma.user.deleteMany({ where: { id: owner.id } });
+    }
+  });
+
+  it('stops retrying after max attempts and deduplicates daily reminders under concurrency', async () => {
+    const owner = await academicOwner();
+    const at = new Date('2030-06-01T08:00:00Z');
+    try {
+      await prisma.notificationPreferences.create({
+        data: {
+          userId: owner.id,
+          timeZone: 'UTC',
+          preferredTime: '08:00',
+          enabled: true,
+          pushEnabled: true,
+          nextDailyAt: at,
+        },
+      });
+      await prisma.pushDevice.create({
+        data: {
+          userId: owner.id,
+          endpoint: `https://fcm.googleapis.com/fcm/send/${randomUUID()}`,
+          label: 'Retry device',
+          p256dh: 'fixture-key',
+          auth: 'fixture-auth',
+          sessionVersion: 0,
+        },
+      });
+      const failingSender = vi.fn().mockResolvedValue('temporary');
+      const [r1, r2] = await Promise.all([
+        dispatchAcademicReminders(at, failingSender),
+        dispatchAcademicReminders(at, failingSender),
+      ]);
+      expect(r1.claimed + r2.claimed).toBe(1);
+      expect(await prisma.academicReminder.count({ where: { userId: owner.id } })).toBe(1);
+      const prefs = await prisma.notificationPreferences.findUniqueOrThrow({
+        where: { userId: owner.id },
+      });
+      expect(prefs.nextDailyAt?.toISOString()).toBe('2030-06-02T08:00:00.000Z');
+
+      await dispatchAcademicReminders(new Date(+at + 6 * 60_000), failingSender);
+      await dispatchAcademicReminders(new Date(+at + 20 * 60_000), failingSender);
+      expect(failingSender).toHaveBeenCalledTimes(3);
+      expect(
+        (await prisma.academicReminder.findFirstOrThrow({ where: { userId: owner.id } })).state,
+      ).toBe('delivered');
+    } finally {
+      await prisma.user.deleteMany({ where: { id: owner.id } });
+    }
+  });
+
+  it('prevents cross-account access to notifications and push devices', async () => {
+    const owner = await academicOwner();
+    const other = await academicOwner();
+    const endpoint = `https://fcm.googleapis.com/fcm/send/${randomUUID()}`;
+    vi.stubEnv('PUSH_VAPID_PUBLIC_KEY', 'A'.repeat(87));
+    vi.stubEnv('PUSH_VAPID_PRIVATE_KEY', 'B'.repeat(43));
+    vi.stubEnv('PUSH_VAPID_SUBJECT', 'mailto:ops@example.test');
+    try {
+      const device = await request(app)
+        .post('/api/academic/push')
+        .set('Cookie', owner.cookie)
+        .send({
+          endpoint,
+          p256dh: 'A'.repeat(87),
+          auth: 'B'.repeat(22),
+          label: 'Owner browser',
+        });
+      expect(device.status).toBe(200);
+      expect(
+        (
+          await request(app)
+            .post('/api/academic/push')
+            .set('Cookie', other.cookie)
+            .send({
+              endpoint,
+              p256dh: 'C'.repeat(87),
+              auth: 'D'.repeat(22),
+              label: 'Hijack attempt',
+            })
+        ).status,
+      ).toBe(409);
+      await request(app)
+        .delete(`/api/academic/push/${device.body.data.id}`)
+        .set('Cookie', other.cookie);
+      expect(await prisma.pushDevice.count({ where: { id: device.body.data.id } })).toBe(1);
+
+      const reminder = await prisma.academicReminder.create({
+        data: {
+          userId: owner.id,
+          kind: 'exam',
+          state: 'delivered',
+          scheduledAt: new Date('2030-04-01T10:00:00Z'),
+          availableAt: new Date('2030-04-01T10:00:00Z'),
+          deliveredAt: new Date('2030-04-01T10:00:00Z'),
+          expiresAt: new Date('2030-04-01T11:00:00Z'),
+        },
+      });
+      expect(
+        (
+          await request(app)
+            .patch(`/api/academic/notifications/${reminder.id}`)
+            .set('Cookie', other.cookie)
+            .send({ action: 'read' })
+        ).status,
+      ).toBe(404);
+      const otherInbox = await request(app)
+        .get('/api/academic/notifications')
+        .set('Cookie', other.cookie);
+      expect(otherInbox.body.data.unread).toBe(0);
+      expect(otherInbox.body.data.history).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      await prisma.user.deleteMany({ where: { id: { in: [owner.id, other.id] } } });
+    }
+  });
 });

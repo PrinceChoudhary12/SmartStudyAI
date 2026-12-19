@@ -1,19 +1,38 @@
-/* global AbortSignal, console, URL, fetch */
+/* global AbortSignal, console, setTimeout, URL, fetch */
 import { neon } from '@neondatabase/serverless';
 
 const dispatchUrl =
   'https://smartstudy-ai-pilot.onrender.com/api/internal/academic-reminders/dispatch';
+const neonHostPattern = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.neon\.tech$/i;
 
-async function hasDueWork(connectionString) {
-  const url = new URL(connectionString);
+export function validateProbeDatabaseUrl(connectionString) {
+  if (typeof connectionString !== 'string' || !connectionString) {
+    throw new Error('Invalid scheduler database configuration.');
+  }
+  let url;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    throw new Error('Invalid scheduler database configuration.');
+  }
   if (
     !['postgres:', 'postgresql:'].includes(url.protocol) ||
-    !url.hostname.endsWith('.neon.tech') ||
+    !url.username ||
+    !url.password ||
+    !neonHostPattern.test(url.hostname) ||
+    (url.port && url.port !== '5432') ||
+    url.pathname.length < 2 ||
+    url.hash ||
     url.searchParams.get('sslmode') !== 'require'
   ) {
     throw new Error('Invalid scheduler database configuration.');
   }
-  const sql = neon(connectionString, { fetchOptions: { signal: AbortSignal.timeout(15_000) } });
+  return url;
+}
+
+async function hasDueWork(connectionString) {
+  validateProbeDatabaseUrl(connectionString);
+  const sql = neon(connectionString, { fetchOptions: { signal: AbortSignal.timeout(20_000) } });
   const [outcome] = await sql`
     SELECT EXISTS (
       SELECT 1 FROM "AcademicReminder"
@@ -24,27 +43,61 @@ async function hasDueWork(connectionString) {
       )
       UNION ALL
       SELECT 1 FROM "NotificationPreferences"
-      WHERE enabled AND NOT ('daily_study' = ANY("disabledKinds"))
+      WHERE enabled AND NOT ('daily_study' = ANY(COALESCE("disabledKinds", '{}')))
         AND "nextDailyAt" <= (now() AT TIME ZONE 'UTC')
     ) AS due`;
   return outcome.due === true;
 }
 
-export async function runScheduledDispatch(env, probe = hasDueWork, request = fetch) {
+function isColdStartResponse(res) {
+  if (res.status === 502 || res.status === 504) return true;
+  if (res.status !== 503) return false;
+  const contentType = res.headers?.get?.('content-type') ?? '';
+  return !contentType.toLowerCase().includes('application/json');
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function runScheduledDispatch(
+  env,
+  probe = hasDueWork,
+  request = fetch,
+  retryDelayMs = 10_000,
+) {
   if (env.ACADEMIC_SCHEDULER_ENABLED !== 'true') return 'paused';
   if (!/^[a-f0-9]{64}$/.test(env.ACADEMIC_SCHEDULER_SECRET ?? '')) {
     throw new Error('Invalid scheduler authentication configuration.');
   }
   if (!(await probe(env.ACADEMIC_PROBE_DATABASE_URL))) return 'idle';
-  const res = await request(dispatchUrl, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.ACADEMIC_SCHEDULER_SECRET}` },
-    signal: AbortSignal.timeout(150_000),
-    redirect: 'error',
-  });
-  await res.body?.cancel();
-  if (!res.ok) throw new Error(`Dispatch HTTP ${res.status}.`);
-  return 'processed';
+
+  const maxAttempts = 2;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let res;
+    try {
+      res = await request(dispatchUrl, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${env.ACADEMIC_SCHEDULER_SECRET}` },
+        signal: AbortSignal.timeout(150_000),
+        redirect: 'error',
+      });
+    } catch (error) {
+      if (attempt < maxAttempts && error instanceof TypeError) {
+        await wait(retryDelayMs);
+        continue;
+      }
+      throw new Error('Dispatch network failure.');
+    }
+    await res.body?.cancel();
+    if (res.ok) return 'processed';
+    if (attempt < maxAttempts && isColdStartResponse(res)) {
+      await wait(retryDelayMs);
+      continue;
+    }
+    throw new Error(`Dispatch HTTP ${res.status}.`);
+  }
+  throw new Error('Dispatch failed.');
 }
 
 export default {
