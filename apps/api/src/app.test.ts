@@ -2364,6 +2364,30 @@ describe('self-service private account data', () => {
 });
 
 describe('Academic reminders and scheduling', () => {
+  it('leaves the scheduler disabled by default and rejects forged production trigger requests', async () => {
+    const path = '/api/internal/academic-reminders/dispatch';
+    const secret = randomUUID().replaceAll('-', '').repeat(2);
+    vi.stubEnv('ACADEMIC_SCHEDULER_SECRET', secret);
+    vi.stubEnv('ACADEMIC_SCHEDULER_ENABLED', 'false');
+    try {
+      expect((await request(app).post(path).set('Authorization', `Bearer ${secret}`)).status).toBe(
+        404,
+      );
+      vi.stubEnv('ACADEMIC_SCHEDULER_ENABLED', 'true');
+      expect((await request(app).post(path)).status).toBe(401);
+      const forged = secret.replace(/^./, secret.startsWith('a') ? 'b' : 'a');
+      expect((await request(app).post(path).set('Authorization', `Bearer ${forged}`)).status).toBe(
+        401,
+      );
+      vi.stubEnv('PUSH_VAPID_PUBLIC_KEY', '');
+      expect((await request(app).post(path).set('Authorization', `Bearer ${secret}`)).status).toBe(
+        503,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   const password = 'academic-fixture-password';
   async function academicOwner() {
     const user = await prisma.user.create({

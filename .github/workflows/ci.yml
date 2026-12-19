@@ -70,6 +70,9 @@ jobs:
       - name: Build and test
         run: pnpm test
 
+      - name: Verify scheduler dispatch policy
+        run: node --test deploy/academic-scheduler/worker.test.mjs
+
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
 

@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { performance } from 'node:perf_hooks';
 import { academicDevicesRouter } from './routes/academicDevices.js';
+import { academicSchedulerRouter } from './routes/academicScheduler.js';
 import { academicRouter } from './routes/academic.js';
 import { mountPilotFrontend } from './routes/pilot.js';
 import { privacyRouter } from './routes/privacy.js';
@@ -63,6 +64,7 @@ app.use(cookieParser());
 app.use('/api', authRouter);
 app.use('/api', academicDevicesRouter);
 app.use('/api', academicRouter);
+app.use('/api', academicSchedulerRouter);
 app.use('/api', healthRouter);
 app.use('/api', adminRouter);
 app.use('/api', privacyRouter);

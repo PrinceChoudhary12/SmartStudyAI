@@ -23,6 +23,9 @@ importers:
       '@eslint/js':
         specifier: ^9.39.5
         version: 9.39.5
+      '@neondatabase/serverless':
+        specifier: ^1.2.2
+        version: 1.2.2
       '@playwright/test':
         specifier: ^1.66.0
         version: 1.66.0
@@ -955,6 +958,13 @@ packages:
         integrity: sha512-hloP58zRVCRSpgDxmqCWJNlizAlUgJFqG2ypq79DCvyv9tHjRYMDOcPFjzfl/A1/YxDvRCZz8wvZvmapQnKwFQ==,
       }
     engines: { node: '>=12' }
+
+  '@neondatabase/serverless@1.2.2':
+    resolution:
+      {
+        integrity: sha512-Zkq+/V9o34IKntqe8c0JMjxQ+MLF/t695x4IXHMKchHk/rn8rqpC1oZ3qouh1UFMDr/nRlrCtSlcsaxTmeclJg==,
+      }
+    engines: { node: '>=19.0.0' }
 
   '@noble/hashes@1.8.0':
     resolution:
@@ -4446,6 +4456,8 @@ snapshots:
   '@js-temporal/polyfill@0.5.1':
     dependencies:
       jsbi: 4.3.2
+
+  '@neondatabase/serverless@1.2.2': {}
 
   '@noble/hashes@1.8.0': {}
 
