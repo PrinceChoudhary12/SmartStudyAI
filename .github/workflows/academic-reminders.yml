@@ -1,0 +1,41 @@
+name: Academic reminder scheduler
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: academic-reminder-scheduler
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && vars.ACADEMIC_SCHEDULER_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: academic-reminders
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir apps/api exec prisma generate && pnpm --filter @smartstudy-ai/shared build && pnpm --dir apps/api build
+      - name: Dispatch due reminders
+        env:
+          ACADEMIC_SCHEDULER_ENABLED: 'true'
+          DATABASE_URL: ${{ secrets.ACADEMIC_SCHEDULER_DATABASE_URL }}
+          PUSH_VAPID_PUBLIC_KEY: ${{ vars.PUSH_VAPID_PUBLIC_KEY }}
+          PUSH_VAPID_PRIVATE_KEY: ${{ secrets.PUSH_VAPID_PRIVATE_KEY }}
+          PUSH_VAPID_SUBJECT: ${{ vars.PUSH_VAPID_SUBJECT }}
+        run: node apps/api/dist/academicScheduler.js

@@ -8,7 +8,11 @@ datasource db {
 }
 
 model User {
-  aiAdultSelfAttestedAt DateTime?
+  aiAdultSelfAttestedAt   DateTime?
+  academicEvents          AcademicEvent[]
+  academicReminders       AcademicReminder[]
+  notificationPreferences NotificationPreferences?
+  pushDevices             PushDevice[]
 
   operatorAccount            OperatorAccount?
   sessionVersion             Int                         @default(0)
@@ -108,6 +112,7 @@ enum AcademicSystem {
 }
 
 model Subject {
+  academicEvents  AcademicEvent[]
   aiConversations AiConversation[]
   id              String           @id @default(cuid())
   userId          String
@@ -843,4 +848,136 @@ model OperatorAudit {
 
   @@index([createdAt, id])
   @@index([targetId, createdAt])
+}
+
+enum AcademicKind {
+  exam
+  assignment
+  practical
+  viva
+  class
+  study_session
+  project
+  personal
+  goal
+  daily_study
+}
+
+enum ExamStatus {
+  planned
+  preparing
+  ready
+  completed
+}
+
+enum AcademicPriority {
+  low
+  normal
+  high
+}
+
+enum ReminderState {
+  pending
+  claimed
+  delivered
+  expired
+}
+
+model AcademicEvent {
+  id              String             @id @default(cuid())
+  userId          String
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId       String?
+  subject         Subject?           @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  title           String             @db.VarChar(150)
+  kind            AcademicKind
+  examType        String?            @db.VarChar(60)
+  startsAt        DateTime
+  endsAt          DateTime?
+  location        String?            @db.VarChar(150)
+  notes           String?            @db.VarChar(2000)
+  topics          Json
+  status          ExamStatus         @default(planned)
+  priority        AcademicPriority   @default(normal)
+  revision        Int                @default(0)
+  revisionSavedAt DateTime?
+  reminders       AcademicReminder[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([userId, startsAt])
+  @@index([subjectId])
+}
+
+model NotificationPreferences {
+  userId        String         @id
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  timeZone      String         @default("UTC") @db.VarChar(64)
+  preferredTime String         @default("08:00") @db.VarChar(5)
+  quietStart    String?        @db.VarChar(5)
+  quietEnd      String?        @db.VarChar(5)
+  defaultDays   Int[]          @default([1])
+  disabledKinds AcademicKind[] @default([])
+  enabled       Boolean        @default(true)
+  pushEnabled   Boolean        @default(false)
+  nextDailyAt   DateTime?
+
+  @@index([nextDailyAt])
+}
+
+model AcademicReminder {
+  id            String         @id @default(cuid())
+  userId        String
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventId       String?
+  academicEvent AcademicEvent? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  kind          AcademicKind
+  rule          Json?
+  dailyKey      String?        @unique
+  scheduledAt   DateTime
+  availableAt   DateTime
+  expiresAt     DateTime
+  state         ReminderState  @default(pending)
+  claimToken    String?
+  leaseUntil    DateTime?
+  attempts      Int            @default(0)
+  deliveredAt   DateTime?
+  readAt        DateTime?
+  dismissedAt   DateTime?
+  createdAt     DateTime       @default(now())
+  deliveries    PushDelivery[]
+
+  @@index([userId, state, scheduledAt])
+  @@index([state, availableAt])
+  @@index([state, leaseUntil])
+  @@index([eventId])
+}
+
+model PushDevice {
+  id             String         @id @default(cuid())
+  userId         String
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint       String         @unique
+  p256dh         String
+  auth           String
+  label          String         @db.VarChar(80)
+  sessionVersion Int
+  createdAt      DateTime       @default(now())
+  deliveries     PushDelivery[]
+
+  @@index([userId])
+}
+
+model PushDelivery {
+  id         String           @id @default(cuid())
+  reminderId String
+  reminder   AcademicReminder @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+  deviceId   String
+  device     PushDevice       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  attempt    Int
+  outcome    String           @db.VarChar(24)
+  createdAt  DateTime         @default(now())
+
+  @@unique([reminderId, deviceId, attempt])
+  @@index([deviceId])
 }
