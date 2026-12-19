@@ -1,10 +1,10 @@
 # SmartStudy AI
 
-SmartStudy AI is a full-stack learning platform for student organization, study tracking, quiz and flashcard review, and future AI-assisted workflows.
+SmartStudy AI is a full-stack learning platform for student organization, study tracking, quiz and flashcard review, and an owner-only hosted study assistant.
 
 ## Current status
 
-The [limited SmartStudy pilot](https://smartstudy-ai-pilot.onrender.com) runs on Render Free and Neon Free. Its study tools are available online. Hosted AI is restricted to one approved adult owner account for private development and testing, with separate per-session processing consent. Community is disabled. The V10 release tag is pending approval. See the [draft V10 release notes](docs/v10-release-notes.md) and [release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases).
+The [limited SmartStudy pilot](https://smartstudy-ai-pilot.onrender.com) runs on Render Free and Neon Free. Its study tools are available online. Hosted AI is restricted to one approved adult owner account for private development and testing, with separate per-session processing consent. Community is disabled. The product release version is [10.0.0](VERSION). See the [V10 release notes](docs/v10-release-notes.md) and [release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases).
 
 ### Verified completion
 
@@ -14,7 +14,7 @@ The [limited SmartStudy pilot](https://smartstudy-ai-pilot.onrender.com) runs on
 - v4.0.0 study management: subjects, chapters, notes, study sessions, mood tracking
 - v5.0.0 quiz and flashcard engine: quiz CRUD, scoring, flashcard review, spaced-repeat progress tracking, and ownership protections
 
-### V10 production candidate
+### V10.0.0 limited cloud pilot
 
 V10 adds administrator controls, strict environment checks, non-root containers, isolated HTTPS staging, request diagnostics, and guarded deployment. The restricted assistant includes professional Markdown, conversation history, bounded response recovery, and a completed-answer counter. See the [architecture](docs/architecture.md), [limited-pilot runbook](docs/card-free-pilot.md), [full-production runbook](docs/production.md), and [privacy and moderation procedures](docs/privacy-operations.md).
 

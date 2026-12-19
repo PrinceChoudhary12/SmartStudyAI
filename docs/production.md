@@ -1,21 +1,21 @@
 # V10 production engineering
 
-This runbook covers the separate full-production topology. The live limited Render Free pilot and its exact rollback procedure are documented in the [limited-pilot runbook](card-free-pilot.md). The [draft release notes](v10-release-notes.md) distinguish verified pilot behavior from outstanding full-production work.
+This runbook covers the separate full-production topology. The live limited Render Free pilot and its exact rollback procedure are documented in the [limited-pilot runbook](card-free-pilot.md). The [release notes](v10-release-notes.md) distinguish verified pilot behavior from outstanding full-production work.
 
 ## Readiness and remaining gates
 
-| Requirement                          | Status                                                                                                                      |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| V9 baseline and existing application | Verified from the annotated V9 release and isolated regression suite.                                                       |
-| Administrative permission checks     | Implemented with password confirmation, transactional audit records, and offline role grants.                               |
-| Privacy and community safety         | Community defaults off in production. Staff, support channels and legal review are pending.                                 |
-| Database and migration               | Twelve committed migrations, isolated staging, and a synthetic backup/restore drill.                                        |
-| AI                                   | Same-network-namespace Ollama is supported. Production inference requires an approved host and a new live deployment check. |
-| Performance and accessibility        | Local verification only. Repeat representative load and browser checks on approved staging hardware.                        |
-| Image security                       | Full dependency audits passed. Container advisory evidence is separate and gates deployment artifacts.                      |
-| Monitoring                           | Health probes, request logs and administrator metrics are available. Alert routing and on-call ownership are pending.       |
-| Recovery                             | Isolated drills are documented. Production retention, scheduling and off-host storage are pending.                          |
-| Public hosting and release           | Blocked on explicit authorization, infrastructure, policy review, and independent HTTPS acceptance.                         |
+| Requirement                          | Status                                                                                                                                                                              |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V9 baseline and existing application | Verified from the annotated V9 release and isolated regression suite.                                                                                                               |
+| Administrative permission checks     | Implemented with password confirmation, transactional audit records, and offline role grants.                                                                                       |
+| Privacy and community safety         | Community defaults off in production. Staff, support channels and legal review are pending.                                                                                         |
+| Database and migration               | Twelve committed migrations, isolated staging, and a synthetic backup/restore drill.                                                                                                |
+| AI                                   | Same-network-namespace Ollama is supported. Production inference requires an approved host and a new live deployment check.                                                         |
+| Performance and accessibility        | Local verification only. Repeat representative load and browser checks on approved staging hardware.                                                                                |
+| Image security                       | Full dependency audits passed. Container advisory evidence is separate and gates deployment artifacts.                                                                              |
+| Monitoring                           | Health probes, request logs and administrator metrics are available. The pilot owner accepted operational responsibilities. Unrestricted coverage and alert routing remain pending. |
+| Recovery                             | Isolated drills are documented. Production retention, scheduling and off-host storage are pending.                                                                                  |
+| Public hosting and release           | Blocked on explicit authorization, infrastructure, policy review, and independent HTTPS acceptance.                                                                                 |
 
 Before release, review container findings, approve an architecture and budget, verify the intended database and TLS, then check the exact GitHub CI runs and image identities. Perform independent public acceptance before tagging. The local Mac and its staging stack serve only as test infrastructure.
 

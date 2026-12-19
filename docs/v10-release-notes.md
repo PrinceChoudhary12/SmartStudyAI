@@ -1,6 +1,6 @@
 # SmartStudy AI V10.0.0 release notes
 
-**Draft. Release approval pending.**
+**Limited Cloud Pilot**
 
 The limited pilot is live on `09f2a2a678e5bb2aab79ae2135059f3994a5ec15`. The rollback target is `7a9f00830d46fdb70cde8ae9701d5cbf252d8f02`.
 
@@ -27,15 +27,14 @@ The limited pilot is live on `09f2a2a678e5bb2aab79ae2135059f3994a5ec15`. The rol
 
 ## Integration and rollback
 
-Draft PRs #6 through #9 form a stack from the deployment branch back to main. The tested live SHA contains the stack. Use a single reviewed integration branch based on that SHA with only release documentation above it, then validate its merge tree against current main. Keep the stacked drafts available for review until the owner approves integration. Merge once using a history-preserving method. Recheck CI on the resulting main SHA and verify the release commit and tag target before publishing. Application rollback uses the SHA above with the existing database.
+Draft PRs #6 through #9 form a stack from the deployment branch back to main. The tested live SHA contains the stack. Use a single reviewed integration branch based on that SHA with only release documentation above it, then validate its merge tree against current main. Merge once using a history-preserving method. Recheck CI on the resulting main SHA and verify the release commit and tag target before publishing. Application rollback uses the SHA above with the existing database.
 
-## Remaining release decisions
+## Pilot verification and deferred requirements
 
 - The owner reported reopening the saved ZQ-741 table after a fresh login and obtaining a new hosted response from a separate device with the MacBook offline.
 - Three application GETs returned HTTP 503 near the 1.5-second readiness deadline. The route and underlying latency source remain unconfirmed. See the [operations runbook](operations.md) for the observed timings and next diagnostic step.
 - Render Hobby showed no card, $0 unbilled services and pipeline minutes, and two $0 invoice-history entries. Neon Free showed 34.31 MB for the SmartStudy project and disabled invoice viewing. Groq showed Free and organization usage graphs. Neon and Groq invoice and payment-method details remain unconfirmed. Keep production usage within the Free plans.
-- For full-production acceptance, assign monitoring and alert ownership, document backup cadence and off-host recovery, rehearse recovery, confirm support and incident processes, and complete privacy, safeguarding, and independent acceptance reviews.
+- The project owner accepted operator responsibilities. Alert delivery through a designated route has yet to be demonstrated. Off-host backup and recurring scheduling are explicitly deferred for the limited pilot. The encrypted local production copy and isolated synthetic restore were verified. Loss of the MacBook could make the local copy and its Keychain recovery key unavailable. Full-production acceptance still requires recovery coverage, support and incident processes, privacy, safeguarding, and independent acceptance reviews.
 - Broader AI access and community require separate policy and operational approval. Keep both outside the limited-pilot scope.
-- Obtain explicit approval for the release scope, integrated commit, and V10.0.0 tag.
 
 [Architecture](architecture.md) · [Limited-pilot deployment](card-free-pilot.md) · [Full-production runbook](production.md) · [Operations and recovery](operations.md)
