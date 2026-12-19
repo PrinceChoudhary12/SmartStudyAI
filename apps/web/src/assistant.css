@@ -294,9 +294,13 @@
   margin: 1rem 0;
 }
 
-.ai-markdown a {
+.ai-markdown a,
+.ai-markdown .ai-inert-link {
   color: var(--text);
   background: var(--panel-alt);
+}
+
+.ai-markdown a {
   text-decoration: underline;
   text-underline-offset: 0.16em;
   overflow-wrap: anywhere;

@@ -151,7 +151,7 @@ function Markdown({ text }: { text: string }) {
                 {children}
               </a>
             ) : (
-              <span>{children}</span>
+              <span className="ai-inert-link">{children}</span>
             ),
           img: ({ alt }) => (alt ? <span>{alt}</span> : null),
           h1: ({ children }) => <h4>{children}</h4>,
