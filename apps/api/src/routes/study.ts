@@ -1,12 +1,16 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { lockProgress, recordProgress } from '../lib/progress.js';
+import { lockProgress, progressTransactionOptions, recordProgress } from '../lib/progress.js';
 import { lockSubjectNames } from '../lib/subjects.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 
 const studyRouter = Router();
-studyRouter.use(requireAuth);
+studyRouter.use(
+  ['/subjects', '/chapters', '/notes', '/study-sessions', '/moods'],
+  requireAuth,
+  requireOnboarded,
+);
 
 const subjectSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -529,7 +533,7 @@ studyRouter.patch('/study-sessions/:id', async (req, res) => {
       });
     }
     return updated;
-  });
+  }, progressTransactionOptions);
   if (!updated)
     return res.status(404).json({ success: false, message: 'Study session not found.' });
 

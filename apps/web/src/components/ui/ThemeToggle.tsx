@@ -1,3 +1,5 @@
+import { WorkspaceIcon } from './WorkspaceIcon';
+
 type ThemeToggleProps = {
   theme: 'light' | 'dark';
   onToggle: () => void;
@@ -12,7 +14,7 @@ export function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
       aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
       title={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
     >
-      {theme === 'light' ? '☾' : '☀'}
+      <WorkspaceIcon name={theme === 'light' ? 'dark' : 'light'} />
     </button>
   );
 }

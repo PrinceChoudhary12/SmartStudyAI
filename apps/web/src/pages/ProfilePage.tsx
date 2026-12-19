@@ -107,7 +107,7 @@ export function ProfilePage({
           <h2>Profile</h2>
           <p>Your account and study setup.</p>
         </div>
-        <Link className="btn btn-primary" to="/setup">
+        <Link className="btn btn-primary" to="/profile/academic">
           Edit study profile
         </Link>
       </header>
@@ -211,7 +211,7 @@ export function ProfilePage({
           <div className="empty-state">
             <h3>Finish your study profile</h3>
             <p>Add your course and subjects to personalize your workspace.</p>
-            <Link className="btn btn-primary" to="/setup">
+            <Link className="btn btn-primary" to="/profile/academic">
               Complete setup
             </Link>
           </div>

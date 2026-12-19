@@ -1,3 +1,4 @@
+import { AccountData } from './AccountData';
 import { Button } from '../components/ui/Button';
 import { Link } from 'react-router-dom';
 
@@ -57,7 +58,7 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
             <strong>Course and subjects</strong>
             <p>Update your education details and selected subjects.</p>
           </div>
-          <Link to="/setup" className="btn btn-secondary">
+          <Link to="/profile/academic" className="btn btn-secondary">
             Edit study profile
           </Link>
         </div>
@@ -84,6 +85,7 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
         </div>
       </section>
 
+      <AccountData />
       <section className="settings-section" aria-labelledby="security-title">
         <div className="section-heading">
           <div>

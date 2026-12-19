@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
+import { GuestHeader } from '../components/layout/GuestHeader';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 
@@ -59,18 +59,21 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
   }
 
   return (
-    <main className="page-content">
-      <div className="page-stack" style={{ maxWidth: '480px', margin: '0 auto' }}>
-        <Card title="Welcome back">
-          <p className="page-description" style={{ marginBottom: '1rem' }}>
+    <main className="guest-surface auth-page">
+      <GuestHeader />
+      <div className="auth-content">
+        <section className="auth-panel" aria-labelledby="auth-title">
+          <h1 id="auth-title">Welcome back</h1>
+          <p className="page-description">
             Sign in to continue using your SmartStudy AI workspace.
           </p>
 
-          <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '1rem' }}>
-            <label style={{ display: 'grid', gap: '0.5rem' }}>
+          <form onSubmit={handleSubmit} className="auth-form">
+            <label>
               <span>Email</span>
               <input
                 type="email"
+                autoComplete="email"
                 value={formValues.email}
                 onChange={(event) =>
                   setFormValues((current) => ({ ...current, email: event.target.value }))
@@ -80,10 +83,11 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
               />
             </label>
 
-            <label style={{ display: 'grid', gap: '0.5rem' }}>
+            <label>
               <span>Password</span>
               <input
                 type="password"
+                autoComplete="current-password"
                 value={formValues.password}
                 onChange={(event) =>
                   setFormValues((current) => ({ ...current, password: event.target.value }))
@@ -93,15 +97,19 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
               />
             </label>
 
-            {error ? <p className="error-state">{error}</p> : null}
+            {error ? (
+              <p className="error-state" role="alert">
+                {error}
+              </p>
+            ) : null}
 
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? 'Signing in...' : 'Sign in'}
             </Button>
           </form>
-        </Card>
+        </section>
 
-        <p className="page-description" style={{ textAlign: 'center' }}>
+        <p className="auth-alternate">
           Need an account? <Link to="/register">Create one</Link>
         </p>
       </div>

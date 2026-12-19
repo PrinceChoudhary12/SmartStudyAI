@@ -19,5 +19,9 @@
   },
   "dependencies": {
     "zod": "^4.6.7"
-  }
+  },
+  "files": [
+    "src",
+    "dist"
+  ]
 }

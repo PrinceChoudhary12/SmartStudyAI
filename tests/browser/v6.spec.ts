@@ -6,15 +6,18 @@ import AxeBuilder from '@axe-core/playwright';
 
 const password = 'browser-test-password-2026';
 
-async function onboard(page: Page) {
+async function register(page: Page) {
   const email = `browser-${randomUUID()}@example.test`;
   await page.goto('/register');
   await page.getByPlaceholder('Alex Student').fill('Browser Student');
   await page.getByPlaceholder('student@example.com').fill(email);
   await page.getByPlaceholder('At least 8 characters').fill(password);
   await page.locator('button[type=submit]').click();
-  await expect(page.getByRole('heading', { name: 'Make this space yours' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Set up your academic profile' })).toBeVisible();
+  return email;
+}
 
+async function fillAcademicSetup(page: Page) {
   const next = () => page.getByRole('button', { name: 'Continue', exact: true }).click();
 
   await page.getByRole('button', { name: /Competitive exam preparation/ }).click();
@@ -30,6 +33,11 @@ async function onboard(page: Page) {
   await page.getByPlaceholder('e.g. Organic chemistry').fill('Applied Mathematics');
   await page.getByRole('button', { name: 'Add subject' }).click();
   await next();
+}
+
+async function onboard(page: Page) {
+  const email = await register(page);
+  await fillAcademicSetup(page);
   await page.getByRole('button', { name: 'Finish setup' }).click();
   await expect(page).toHaveURL('/');
   return email;
@@ -38,6 +46,127 @@ async function onboard(page: Page) {
 function gameCard(page: Page, title: string) {
   return page.locator('.gym-game-card').filter({ has: page.getByRole('heading', { name: title }) });
 }
+
+test('standalone setup gates navigation until the server confirms the profile', async ({
+  page,
+}) => {
+  const email = await register(page);
+  const shell = page.locator('.app-shell, .sidebar, .topbar');
+  const wizard = page.getByRole('heading', { name: 'Set up your academic profile' });
+  await expect(shell).toHaveCount(0);
+  for (const path of [
+    '/',
+    '/subjects',
+    '/planner',
+    '/settings',
+    '/profile/academic',
+    '/community/messages',
+    '/admin',
+  ]) {
+    await page.goto(path);
+    await expect(page).toHaveURL('/setup');
+    await expect(shell).toHaveCount(0);
+  }
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ['light', 'dark']) {
+      await expect(wizard).toBeVisible();
+      await expect(page.locator('.onboarding-layout')).toHaveClass(new RegExp(theme));
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+        .toBeLessThanOrEqual(width);
+      const result = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze();
+      expect(
+        result.violations.map(({ id, nodes }) => ({
+          id,
+          targets: nodes.map((node) => node.target),
+        })),
+      ).toEqual([]);
+      await page.getByRole('button', { name: /Switch to .* theme/ }).press('Enter');
+    }
+  }
+  await page.getByRole('button', { name: /Competitive exam preparation/ }).click();
+  await page.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'What are you studying?' })).toBeFocused();
+  await expect(page.locator('[aria-current=step]')).toContainText('Course');
+  const course = page.getByPlaceholder('Enter your course or program');
+  await course.fill('Draft Entrance Exam');
+  await page.reload();
+  await expect(course).toHaveValue('Draft Entrance Exam');
+  await expect(shell).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL('/login');
+  const login = async () => {
+    await page.getByPlaceholder('student@example.com').fill(email);
+    await page.getByPlaceholder('At least 8 characters').fill(password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  };
+  await login();
+  await expect(page).toHaveURL('/setup');
+  await expect(wizard).toBeVisible();
+  await expect(shell).toHaveCount(0);
+  await fillAcademicSetup(page);
+
+  await page.route('**/api/profile', async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    await route.fulfill({
+      status: 503,
+      json: { success: false, message: 'Profile could not be saved. Try again.' },
+    });
+  });
+  const finish = page.getByRole('button', { name: 'Finish setup' });
+  await finish.click();
+  await expect(page.getByRole('alert')).toHaveText('Profile could not be saved. Try again.');
+  await expect(page).toHaveURL('/setup');
+  await expect(shell).toHaveCount(0);
+  await page.unroute('**/api/profile');
+
+  await page.route('**/api/auth/me', async (route) => {
+    await route.fulfill({ status: 503, json: { success: false } });
+  });
+  await finish.click();
+  await expect(page.getByRole('alert')).toHaveText(
+    'Your session could not be verified. Try again.',
+  );
+  await expect(page).toHaveURL('/setup');
+  await expect(shell).toHaveCount(0);
+  await page.unroute('**/api/auth/me');
+
+  await finish.click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: 'Open navigation' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('summary[aria-label^="Account for"]').click();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await login();
+  await expect(page).toHaveURL('/');
+  await page.goto('/profile');
+  await page.getByRole('link', { name: 'Edit study profile' }).click();
+  await expect(page).toHaveURL('/profile/academic');
+  await expect(page.getByRole('heading', { name: 'Edit your academic profile' })).toBeVisible();
+  for (let step = 0; step < 4; step++) await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page).toHaveURL('/profile');
+});
+
+test('reconnects an existing session after temporary database unavailability', async ({ page }) => {
+  await onboard(page);
+  const sessionEndpoint = '**/api/auth/me';
+  await page.route(sessionEndpoint, (route) =>
+    route.fulfill({ status: 503, json: { success: false } }),
+  );
+  await page.reload();
+  await expect(page.getByRole('alert')).toHaveText(/Session temporarily unavailable/);
+  await page.unroute(sessionEndpoint);
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Study overview' })).toBeVisible();
+});
 
 test('onboarding and Attention Scan persist across logout and login', async ({ page }) => {
   const email = await onboard(page);
@@ -70,10 +199,11 @@ test('onboarding and Attention Scan persist across logout and login', async ({ p
   await expect(attention.getByText('800', { exact: true })).toBeVisible();
 });
 
-test('signed-in routes fit four widths in both themes', async ({ page }) => {
+test('signed-in routes fit seven widths in both themes', async ({ page }) => {
+  test.setTimeout(150000);
   await onboard(page);
   await page.setViewportSize({ width: 375, height: 900 });
-  await expect(page.getByRole('heading', { name: /Good to see you/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Study overview/ })).toBeVisible();
   const menuToggle = page.locator('[aria-controls="workspace-sidebar"]');
   const firstNavigationItem = page
     .getByRole('navigation', { name: 'Main navigation' })
@@ -96,6 +226,19 @@ test('signed-in routes fit four widths in both themes', async ({ page }) => {
     await expect(menuToggle).toBeFocused();
   }
 
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const compactToggle = page.getByRole('button', { name: 'Compact navigation' });
+  await compactToggle.press('Space');
+  await expect(compactToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(firstNavigationItem).toHaveAccessibleName('Dashboard');
+  await page.reload();
+  await expect(compactToggle).toHaveAttribute('aria-pressed', 'true');
+  await compactToggle.press('Enter');
+  await expect(compactToggle).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('link', { name: 'Skip to content' }).press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  await page.goto('/');
+
   const routes = [
     '/',
     '/subjects',
@@ -108,14 +251,14 @@ test('signed-in routes fit four widths in both themes', async ({ page }) => {
     '/assistant',
     '/profile',
     '/settings',
-    '/setup',
+    '/profile/academic',
     '/progress',
     '/achievements',
     '/goals',
   ];
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.getByRole('button', { name: 'Switch to dark theme' }).click();
-    for (const width of [375, 768, 1024, 1440]) {
+    for (const width of [360, 390, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       for (const route of routes) {
         await page.goto(route);
@@ -133,7 +276,7 @@ test('signed-in routes fit four widths in both themes', async ({ page }) => {
       await page.goto(route);
       await expect(page.locator('.app-shell')).toHaveClass(new RegExp(theme));
       const axe = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
         .analyze();
       expect
         .soft(
@@ -290,10 +433,6 @@ test('the labeled AI fixture supports private chat and explicit artifact confirm
   const ownerEmail = await onboard(page);
   await page.goto('/assistant');
   await expect(page.getByText(/Test fixture provider/)).toBeVisible();
-  await page
-    .getByRole('combobox', { name: 'Assistant subject' })
-    .selectOption({ label: 'Applied Mathematics' });
-  await page.getByText('Context and response preferences', { exact: true }).click();
   await page.getByLabel('Import plain text').setInputFiles({
     name: 'fake.pdf',
     mimeType: 'application/pdf',
@@ -306,19 +445,32 @@ test('the labeled AI fixture supports private chat and explicit artifact confirm
     buffer: Buffer.from('One half is one of two equal parts.'),
   });
   await expect(page.getByText('Selected text · fractions.txt')).toBeVisible();
-  const prompt = page.getByRole('textbox', { name: 'Study prompt' });
+  const prompt = page.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.fill('Explain one half');
-  await prompt.press('Control+Enter');
+  await prompt.press('Enter');
   await expect(page.getByRole('button', { name: 'Copy response' })).toBeVisible();
   await expect(
     page.getByText('Test fixture response. A fraction describes equal parts of a whole.', {
       exact: true,
     }),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Regenerate response' }).click();
+  await expect(page.getByRole('button', { name: 'Regenerate response' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Copy response' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Edit message' }).click();
+  await prompt.fill('Explain one half using a pizza');
+  await prompt.press('Enter');
+  await expect(page.getByRole('article', { name: 'Your message', exact: true })).toHaveText(
+    /Explain one half using a pizza/,
+  );
+  await expect(page.getByRole('button', { name: 'Copy response' })).toHaveCount(1);
+  await page.getByText('Conversation actions', { exact: true }).click();
   await page.getByRole('textbox', { name: 'Conversation title' }).fill('My fraction notes');
   await page.getByRole('button', { name: 'Rename chat' }).click();
   await expect(page.getByRole('button', { name: 'My fraction notes' })).toBeVisible();
   await page.reload();
+  await page.getByRole('searchbox', { name: 'Search chats' }).fill('pizza');
+  await expect(page.getByRole('button', { name: 'My fraction notes' })).toBeVisible();
   await page.getByRole('button', { name: 'My fraction notes' }).click();
   await expect(page.getByRole('button', { name: 'Copy response' })).toBeVisible();
 
@@ -327,10 +479,14 @@ test('the labeled AI fixture supports private chat and explicit artifact confirm
     ['flashcards', 'Fractions cards', '/flashcards'],
     ['plan', 'Fractions plan', '/planner'],
   ]) {
-    await page.getByRole('combobox', { name: 'Study mode' }).selectOption(mode);
-    await page.getByRole('spinbutton', { name: 'Items', exact: true }).fill('1');
-    await prompt.fill(topic);
-    await page.getByRole('button', { name: 'Generate draft' }).click();
+    const request =
+      mode === 'quiz'
+        ? 'Create 1 quiz about fractions'
+        : mode === 'flashcards'
+          ? 'Create 1 flashcard about fractions'
+          : 'Create a 1-day study plan about fractions';
+    await prompt.fill(request);
+    await page.getByRole('button', { name: 'Send message' }).click();
     await expect(page.getByRole('heading', { name: 'Review AI draft' })).toBeVisible();
     await page.getByRole('textbox', { name: 'Draft title' }).fill(topic);
     await page.getByRole('button', { name: 'Save selected items' }).click();
@@ -353,6 +509,7 @@ test('the labeled AI fixture supports private chat and explicit artifact confirm
   await onboard(page);
   await page.goto('/assistant');
   await expect(page.getByText('No conversations found.')).toBeVisible();
+  await page.getByText('Saved drafts', { exact: true }).click();
   await expect(page.getByText('No drafts yet.')).toBeVisible();
   await page.context().clearCookies();
   await page.goto('/login');
@@ -362,9 +519,153 @@ test('the labeled AI fixture supports private chat and explicit artifact confirm
   await expect(page).toHaveURL('/');
   await page.goto('/assistant');
   await page.getByRole('button', { name: 'My fraction notes' }).click();
+  await page.getByText('Conversation actions', { exact: true }).click();
   await page.getByRole('button', { name: 'Delete chat', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm deletion' }).click();
   await expect(page.getByRole('button', { name: 'My fraction notes' })).toHaveCount(0);
+});
+
+test('the owner eligibility form requires a checkbox and keeps hosted consent separate', async ({
+  page,
+}) => {
+  await onboard(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  let attested = false;
+  await page.route('**/assistant/status', (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          provider: 'compatible',
+          eligible: attested,
+          needsAdultAttestation: !attested,
+          hostedTarget: attested ? 'Groq · fixture model · processing notice v2' : null,
+          health: 'ready',
+          used: 0,
+          limit: 10,
+        },
+      },
+    }),
+  );
+  await page.route('**/assistant/eligibility', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ adult: true, password: 'synthetic-password' });
+    attested = true;
+    await route.fulfill({ json: { success: true, data: null } });
+  });
+  await page.goto('/assistant');
+  const checkbox = page.getByRole('checkbox', { name: 'I confirm that I am 18 or older.' });
+  await expect(checkbox).not.toBeChecked();
+  await page.getByLabel('Confirm your SmartStudy password').fill('synthetic-password');
+  await page.getByRole('button', { name: 'Confirm eligibility' }).click();
+  expect(attested).toBe(false);
+  await checkbox.check();
+  await page.getByRole('button', { name: 'Confirm eligibility' }).click();
+  await expect(checkbox).toHaveCount(0);
+  const consent = page.getByRole('checkbox', {
+    name: 'I consent to hosted processing for this session',
+  });
+  await expect(consent).toBeVisible();
+  await expect(consent).not.toBeChecked();
+});
+
+test('assistant drawer, stopped stream and Markdown remain safe on mobile', async ({ page }) => {
+  await onboard(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/assistant');
+  const history = page.getByRole('button', { name: 'Chat history' });
+  await expect(history).toHaveAttribute('aria-expanded', 'false');
+  await history.click();
+  await page.getByRole('searchbox', { name: 'Search chats' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
+  await expect(history).toHaveAttribute('aria-expanded', 'false');
+  const text = page.getByRole('textbox', { name: 'Message', exact: true });
+  await text.fill('Check safe Markdown');
+  let releaseRequest: () => void = () => {};
+  const holdRequest = new Promise<void>((resolve) => {
+    releaseRequest = resolve;
+  });
+  const dispatched = page.waitForRequest(
+    (request) => request.method() === 'POST' && request.url().endsWith('/messages'),
+  );
+  await page.route('**/assistant/conversations/*/messages', async (route) => {
+    await holdRequest;
+    await route.abort().catch(() => undefined);
+  });
+  await page.getByRole('button', { name: 'Send message' }).click();
+  try {
+    await dispatched;
+    await page.getByRole('button', { name: 'Stop generation' }).press('Space');
+    await expect(page.getByRole('alert')).toHaveText(/Generation stopped/);
+  } finally {
+    releaseRequest();
+  }
+  await expect(page.getByRole('alert')).toHaveText(/Generation stopped/);
+  await expect(text).toHaveValue('Check safe Markdown');
+  await page.unrouteAll({ behavior: 'wait' });
+  const markdown =
+    '<custom-element>Literal markup</custom-element>\n\n- First\n- Second\n\n> **Important** and *emphasis*.\n\n| Tool | Use |\n| --- | --- |\n| Git | History |\n\n---\n\n[Groq docs](https://console.groq.com/docs/) and [unsafe](javascript:alert%281%29)\n\n```python\nreturn 1\n```\n\n\\[\\frac{1}{2}\\]';
+  await page.route(/\/assistant\/conversations\/[^/?]+\?page=1$/, (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          conversation: {
+            id: new URL(route.request().url()).pathname.split('/').at(-1),
+            title: 'Check safe Markdown',
+            subjectId: null,
+            updatedAt: new Date().toISOString(),
+          },
+          messages: [
+            { id: 'user-fixture', role: 'user', text: 'Check safe Markdown' },
+            { id: 'assistant-fixture', role: 'assistant', text: markdown },
+          ],
+          hasMore: false,
+        },
+      },
+    }),
+  );
+  await page.route('**/assistant/conversations/*/messages', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/x-ndjson',
+      body: JSON.stringify({ text: markdown }) + '\n' + JSON.stringify({ done: true }) + '\n',
+    }),
+  );
+  await page.getByRole('button', { name: 'Send message' }).click();
+  const reply = page.getByRole('article', { name: 'Assistant response', exact: true });
+  await expect(
+    reply.getByText('<custom-element>Literal markup</custom-element>', { exact: true }),
+  ).toBeVisible();
+  await expect(reply.locator('custom-element')).toHaveCount(0);
+  await expect(reply.getByRole('listitem')).toHaveCount(2);
+  await expect(reply.getByRole('table')).toBeVisible();
+  await expect(reply.locator('blockquote em')).toHaveText('emphasis');
+  await expect(reply.getByRole('separator')).toBeVisible();
+  await expect(reply.getByRole('link', { name: 'Groq docs' })).toHaveAttribute(
+    'href',
+    'https://console.groq.com/docs/',
+  );
+  await expect(reply.getByRole('link', { name: 'unsafe' })).toHaveCount(0);
+  await expect(reply.locator('.hljs-keyword')).toHaveText('return');
+  await expect(reply.getByRole('button', { name: 'Copy code' })).toBeVisible();
+  await expect(reply.locator('math mfrac')).toHaveCount(1);
+  for (const color of ['dark', 'light']) {
+    await page.getByRole('button', { name: `Switch to ${color} theme` }).click();
+    const audit = await new AxeBuilder({ page })
+      .include('.chat-workspace')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(
+      audit.violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) })),
+    ).toEqual([]);
+  }
+  for (const width of [360, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
+  }
 });
 
 const communityApi = 'http://127.0.0.1:55468/api';
@@ -617,7 +918,7 @@ test('eligible students collaborate privately and a moderator can review a repor
     ];
     for (const theme of ['light', 'dark']) {
       if (theme === 'dark') await b.getByRole('button', { name: 'Switch to dark theme' }).click();
-      for (const width of [375, 768, 1024, 1440]) {
+      for (const width of [360, 390, 768, 1024, 1280, 1440, 1920]) {
         await b.setViewportSize({ width, height: 900 });
         for (const route of routes) {
           await b.goto(route);
@@ -648,5 +949,52 @@ test('eligible students collaborate privately and a moderator can review a repor
     }
   } finally {
     await Promise.all([b.context().close(), c.context().close(), m.context().close()]);
+  }
+});
+
+test('public landing and information pages work with keyboard and mobile viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Make time for better study.' })).toBeVisible();
+  await page.getByRole('link', { name: 'Privacy information' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Privacy information' })).toBeVisible();
+  await page.getByRole('link', { name: 'Terms of use' }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Use of SmartStudy AI' })).toBeVisible();
+  await page.getByRole('link', { name: 'SmartStudy AI', exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    .toBe(true);
+  await page.getByRole('link', { name: 'Create a study account' }).click();
+  await expect(page).toHaveURL('/register');
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const route of ['/welcome', '/login', '/register', '/privacy', '/terms']) {
+      await page.goto(route);
+      await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
+      for (const width of [360, 390, 768, 1024, 1280, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.scrollWidth), {
+            message: `${colorScheme} ${width}px ${route} should fit the viewport`,
+          })
+          .toBeLessThanOrEqual(width);
+      }
+      await page.setViewportSize({ width: 360, height: 900 });
+      const axe = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .analyze();
+      expect
+        .soft(
+          axe.violations.map(({ id, nodes }) => ({
+            id,
+            targets: nodes.map((node) => node.target),
+          })),
+          `${colorScheme} ${route}`,
+        )
+        .toEqual([]);
+    }
   }
 });

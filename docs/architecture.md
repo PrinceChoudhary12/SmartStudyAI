@@ -10,8 +10,18 @@ Analytics group records in PostgreSQL by time bucket, activity and subject owner
 
 ## Release verification
 
-GitHub Actions installs the locked workspace, generates the Prisma client, applies migrations against dedicated PostgreSQL, and verifies APIs and Chromium workflows. Production startup requires explicit database configuration, HTTPS origins and a signing secret. Public deployment and community ranking are later roadmap milestones.
+GitHub Actions installs the locked workspace, generates the Prisma client, applies migrations against dedicated PostgreSQL, and verifies APIs and Chromium workflows. Production startup requires explicit database configuration, HTTPS origins and a signing secret. The limited pilot has a separate manual Render deployment path. Full-production operations and public community access require separate review.
 
 ## AI Study Assistant
 
-The assistant isolates the local provider behind the API. PostgreSQL stores owner-scoped conversations, drafts and request usage. Generation uses bounded provider calls and validates structured output before transactional confirmation. The [assistant guide](assistant.md) describes the data flow and trust boundaries.
+The limited pilot serves the React UI and Express API on one Render HTTPS origin. Express serves the SPA and immutable assets. Prisma connects to the existing Neon PostgreSQL database through a pooled TLS connection with strict certificate validation. The separate full-production web image uses non-root nginx with unchanged TLS and proxy configuration. The app, data store, and inference service run on their respective hosts. A local machine is used for operator actions and synthetic testing, rather than serving live requests.
+
+## Hosted assistant boundaries
+
+1. Express authenticates the session and checks that it matches the single server-side allowlist entry. Password-confirmed 18+ self-attestation is stored on the account. The assistant requires separate consent for the current processing notice and model.
+2. The API sends the user prompt and bounded recent conversation context to Groq. Saved notes, academic profiles, progress data, and attachments stay outside the hosted request path.
+3. Groq input moderation runs before generation and output moderation runs before any hosted text is released. GPT-OSS 120B handles general questions. A narrow set of verified facts and arithmetic uses server-generated answers, still subject to moderation. Moderation and factual validation serve different purposes.
+4. A truncated or oversized answer can trigger one bounded recovery attempt. A complete moderated answer and its usage record are persisted transactionally before display. Failed attempts remain subject to the separate attempt cap and one-minute cooldown. The daily completed allowance is 10 per account.
+5. Conversation history and drafts are scoped to their owner. The web app renders Markdown, math, and code as safe UI elements. AI and community remain restricted independently.
+
+See the [assistant guide](assistant.md) for consent, provider data controls, and rollback procedures.

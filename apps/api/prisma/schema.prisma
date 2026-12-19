@@ -8,6 +8,10 @@ datasource db {
 }
 
 model User {
+  aiAdultSelfAttestedAt DateTime?
+
+  operatorAccount            OperatorAccount?
+  sessionVersion             Int                         @default(0)
   communityProfile           CommunityProfile?
   communityEligibility       CommunityEligibility?
   communityModerationActions CommunityModerationAction[]
@@ -819,4 +823,24 @@ model CommunityWrite {
 
   @@index([userId, scope, createdAt])
   @@index([createdAt])
+}
+
+model OperatorAccount {
+  userId        String    @id
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  administrator Boolean   @default(false)
+  restrictedAt  DateTime?
+  updatedAt     DateTime  @updatedAt
+}
+
+model OperatorAudit {
+  id        String   @id @default(cuid())
+  actorId   String?
+  targetId  String
+  action    String   @db.VarChar(40)
+  reason    String   @db.VarChar(280)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt, id])
+  @@index([targetId, createdAt])
 }

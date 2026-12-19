@@ -1,20 +1,33 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  isValidElement,
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import { common, createLowlight } from 'lowlight';
+
+const ChatEquation = lazy(() => import('../components/ui/ChatEquation'));
+
+function Equation({ tex, display }: { tex: string; display?: boolean }) {
+  return (
+    <Suspense fallback={<code>{tex}</code>}>
+      <ChatEquation tex={tex} display={display} />
+    </Suspense>
+  );
+}
 
 const base = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
-const modes = {
-  explain: 'Explain a concept',
-  doubt: 'Solve a doubt',
-  exam: 'Prepare for an exam',
-  notes: 'Summarize notes',
-  quiz: 'Generate a quiz',
-  flashcards: 'Generate flashcards',
-  plan: 'Create a study plan',
-} as const;
-type Mode = keyof typeof modes;
 type Kind = 'quiz' | 'flashcards' | 'plan';
 type Choice = { id: string; name: string };
-type Chat = { id: string; title: string; subjectId: string | null };
+type Chat = { id: string; title: string; subjectId: string | null; updatedAt: string };
 type Message = { id: string; role: 'user' | 'assistant'; text: string };
 type DraftItem =
   | { question: string; options: string[]; correctIndex: number; explanation: string }
@@ -27,17 +40,17 @@ type Draft = {
   saved: { ids: string[] } | null;
 };
 type Status = {
-  provider: 'disabled' | 'ollama' | 'test';
+  provider: 'disabled' | 'ollama' | 'test' | 'compatible';
   model: string | null;
+  eligible: boolean;
+  needsAdultAttestation?: boolean;
+  evaluationPlanner?: boolean;
+  health: 'ready' | 'unavailable' | 'unknown' | 'disabled';
+  hostedTarget: string | null;
   used: number;
   limit: number;
   inputTokens: number | null;
   outputTokens: number | null;
-};
-type Recommendations = {
-  reviews: number;
-  tasks: number;
-  attempts: { percentage: number; quiz: { title: string } }[];
 };
 type Page<T> = { entries: T[]; hasMore: boolean };
 
@@ -56,96 +69,122 @@ function json(method: string, value: unknown, signal?: AbortSignal): RequestInit
     signal,
   };
 }
-const isDraft = (mode: Mode): mode is Kind =>
-  mode === 'quiz' || mode === 'flashcards' || mode === 'plan';
 const readable = (error: unknown) => (error instanceof Error ? error.message : 'Request failed.');
 
-// Render a small Markdown subset as React text nodes. Provider HTML, URLs, and
-// scripts are never parsed, loaded, or executed.
-function Inline({ text }: { text: string }) {
+const highlighter = createLowlight(common);
+
+function CodeBlock({ code, language }: { code: string; language: string }) {
+  const [feedback, setFeedback] = useState('');
+  const tokens =
+    language && highlighter.registered(language)
+      ? highlighter.highlight(language, code).children
+      : [];
+  function renderTokens(nodes: typeof tokens): ReactNode {
+    return nodes.map((node, index) => {
+      if (node.type === 'text') return node.value;
+      if (node.type === 'element')
+        return (
+          <span
+            className={String(node.properties.className ?? '').replaceAll(',', ' ')}
+            key={index}
+          >
+            {renderTokens(node.children)}
+          </span>
+        );
+      return null;
+    });
+  }
   return (
-    <>
-      {text
-        .split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
-        .map((part, index) =>
-          part.startsWith('**') && part.endsWith('**') ? (
-            <strong key={index}>{part.slice(2, -2)}</strong>
-          ) : part.startsWith('`') && part.endsWith('`') ? (
-            <code key={index}>{part.slice(1, -1)}</code>
-          ) : (
-            part
-          ),
-        )}
-    </>
+    <div className="chat-code">
+      <div className="chat-code-toolbar">
+        <span>{language || 'Code'}</span>
+        <button
+          type="button"
+          className="text-action"
+          onClick={() => {
+            void navigator.clipboard.writeText(code).then(
+              () => setFeedback('Code copied.'),
+              () => setFeedback('Could not copy code.'),
+            );
+          }}
+        >
+          Copy code
+        </button>
+      </div>
+      {feedback && (
+        <span className="progress-visually-hidden" role="status">
+          {feedback}
+        </span>
+      )}
+      <pre tabIndex={0} aria-label="Code block">
+        <code>{tokens.length ? renderTokens(tokens) : code}</code>
+      </pre>
+    </div>
   );
 }
 
 function Markdown({ text }: { text: string }) {
+  const markdown = text
+    .split(/(\x60\x60\x60[^\n]*\n[\s\S]*?(?:\x60\x60\x60|$)|\x60[^\n\x60]+\x60)/g)
+    .map((part) =>
+      part.startsWith('\x60')
+        ? part
+        : part
+            .replace(
+              /\\\[([\s\S]*?)\\\]/g,
+              (_, formula: string) => '\n$$\n' + formula.trim() + '\n$$\n',
+            )
+            .replace(/\\\((.*?)\\\)/g, (_, formula: string) => '$' + formula + '$'),
+    )
+    .join('');
   return (
     <div className="ai-markdown">
-      {text
-        .split(/(```[^\n]*\n[\s\S]*?(?:```|$))/g)
-        .filter(Boolean)
-        .map((block, index) => {
-          if (block.startsWith('```'))
-            return (
-              <pre key={index} tabIndex={0}>
-                <code>{block.replace(/^```[^\n]*\n/, '').replace(/```$/, '')}</code>
-              </pre>
-            );
-          const lines = block.split('\n').filter(Boolean);
-          if (lines.length > 2 && lines[0].startsWith('|') && /^\|[ :|-]+\|$/.test(lines[1])) {
-            const cells = (line: string) =>
-              line
-                .split('|')
-                .slice(1, -1)
-                .map((cell) => cell.trim());
-            return (
-              <div key={index} className="ai-table" tabIndex={0} aria-label="Response table">
-                <table>
-                  <thead>
-                    <tr>
-                      {cells(lines[0]).map((cell, i) => (
-                        <th key={i} scope="col">
-                          <Inline text={cell} />
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines
-                      .slice(2)
-                      .filter((line) => line.startsWith('|'))
-                      .map((line, i) => (
-                        <tr key={i}>
-                          {cells(line).map((cell, j) => (
-                            <td key={j}>
-                              <Inline text={cell} />
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            );
-          }
-          return (
-            <div key={index}>
-              {lines.map((line, i) =>
-                /^#{1,6}\s/.test(line) ? (
-                  <h4 key={i}>
-                    <Inline text={line.replace(/^#{1,6}\s+/, '')} />
-                  </h4>
-                ) : (
-                  <p key={i}>
-                    <Inline text={line} />
-                  </p>
-                ),
-              )}
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkMath]}
+        urlTransform={(url) =>
+          ['https://', 'http://'].some((scheme) => url.toLowerCase().startsWith(scheme)) ? url : ''
+        }
+        components={{
+          a: ({ href, children }) =>
+            href ? (
+              <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+                {children}
+              </a>
+            ) : (
+              <span className="ai-inert-link">{children}</span>
+            ),
+          img: ({ alt }) => (alt ? <span>{alt}</span> : null),
+          h1: ({ children }) => <h4>{children}</h4>,
+          h2: ({ children }) => <h4>{children}</h4>,
+          h3: ({ children }) => <h5>{children}</h5>,
+          table: ({ children }) => (
+            <div className="ai-table" tabIndex={0} aria-label="Response table">
+              <table>{children}</table>
             </div>
-          );
-        })}
+          ),
+          code: ({ className, children }) =>
+            className?.includes('math-inline') ? (
+              <Equation tex={String(children)} />
+            ) : (
+              <code className={className}>{children}</code>
+            ),
+          pre: ({ children }) => {
+            if (!isValidElement<{ className?: string; children?: ReactNode }>(children))
+              return <pre>{children}</pre>;
+            const className = children.props.className ?? '';
+            const source = String(children.props.children ?? '').replace(/\n$/, '');
+            if (className.includes('math-display')) return <Equation tex={source} display />;
+            return (
+              <CodeBlock
+                language={className.match(/\blanguage-([\w+-]+)/)?.[1] ?? ''}
+                code={source}
+              />
+            );
+          },
+        }}
+      >
+        {markdown}
+      </ReactMarkdown>
     </div>
   );
 }
@@ -156,7 +195,7 @@ function DraftPreview({
   onDeleted,
 }: {
   draft: Draft;
-  onSaved: () => void;
+  onSaved: (saved: NonNullable<Draft['saved']>) => void;
   onDeleted: () => void;
 }) {
   const [name, setName] = useState(draft.content.title);
@@ -174,11 +213,11 @@ function DraftPreview({
     setWorking(true);
     setError('');
     try {
-      await request(
+      const saved = await request<NonNullable<Draft['saved']>>(
         `/assistant/drafts/${draft.id}/confirm`,
         json('POST', { title: name, items: items.filter((_, i) => !excluded.includes(i)) }),
       );
-      onSaved();
+      onSaved(saved);
     } catch (error) {
       setError(readable(error));
     } finally {
@@ -407,770 +446,997 @@ async function readStream(response: Response, onText: (chunk: string) => void) {
   if (!done) throw new Error('Generation ended before the response was saved.');
 }
 
+const historyGroups = [
+  'Today',
+  'Yesterday',
+  'Previous 7 days',
+  'Previous 30 days',
+  'Older',
+] as const;
+
+function conversationTitle(question: string) {
+  const text = question
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:please\s+)?(?:can you|could you|would you)\s+/i, '');
+  const chars = Array.from(text);
+  if (chars.length <= 76) return text;
+  const prefix = chars.slice(0, 76).join('');
+  const lastSpace = prefix.lastIndexOf(' ');
+  return `${lastSpace >= 45 ? prefix.slice(0, lastSpace) : prefix}…`;
+}
+
+function historyGroup(date: string) {
+  const updated = new Date(date);
+  const now = new Date();
+  const day = (value: Date) =>
+    Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()) / 86400000;
+  const age = day(now) - day(updated);
+  return historyGroups[age <= 0 ? 0 : age === 1 ? 1 : age < 7 ? 2 : age < 30 ? 3 : 4];
+}
+
+function suggestedDraft(prompt: string): Kind | undefined {
+  if (!/^\s*(please\s+)?(create|make|generate|build|draft|prepare|write)\b/i.test(prompt)) return;
+  if (/\b(flashcards?|flash cards?)\b/i.test(prompt)) return 'flashcards';
+  if (/\b(quiz|mcqs?|multiple.choice)\b/i.test(prompt)) return 'quiz';
+  if (/\b(study plan|study schedule|planner)\b/i.test(prompt)) return 'plan';
+}
+
 export function AIStudyAssistantPage() {
   const [params] = useSearchParams();
-  const selectedMode = params.get('mode');
-  const [mode, setMode] = useState<Mode>(
-    selectedMode && Object.hasOwn(modes, selectedMode) ? (selectedMode as Mode) : 'explain',
-  );
   const [status, setStatus] = useState<Status>();
-  const [subjects, setSubjects] = useState<Choice[]>([]);
-  const [notes, setNotes] = useState<Choice[]>([]);
-  const [recommendations, setRecommendations] = useState<Recommendations>();
-  const [chats, setChats] = useState<Chat[]>([]);
+  const [confirmingAdult, setConfirmingAdult] = useState(false);
   const [chat, setChat] = useState<Chat>();
   const [messages, setMessages] = useState<Message[]>([]);
-  const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [activeDraft, setActiveDraft] = useState<string>();
+  const [history, setHistory] = useState<Page<Chat>>({ entries: [], hasMore: false });
   const [search, setSearch] = useState('');
-  const [subjectId, setSubjectId] = useState(params.get('subject') ?? '');
+  const [historyPage, setHistoryPage] = useState(1);
+  const [reloadHistory, setReloadHistory] = useState(0);
+  const [older, setOlder] = useState({ page: 1, more: false });
+  const [showHistory, setShowHistory] = useState(
+    () => window.matchMedia('(min-width: 1100px)').matches,
+  );
   const [prompt, setPrompt] = useState('');
-  const [count, setCount] = useState(3);
-  const [difficulty, setDifficulty] = useState('intermediate');
-  const [preferredStart, setPreferredStart] = useState('');
-  const [availableMinutes, setAvailableMinutes] = useState(120);
-  const [style, setStyle] = useState('guided');
-  const [language, setLanguage] = useState('English');
+  const [draftKind, setDraftKind] = useState<Kind | undefined>(() => {
+    const initialMode = params.get('mode');
+    return initialMode === 'quiz' || initialMode === 'flashcards' || initialMode === 'plan'
+      ? initialMode
+      : undefined;
+  });
+  const [draft, setDraft] = useState<Draft>();
+  const [drafts, setDrafts] = useState<Page<Draft>>();
+  const [draftPage, setDraftPage] = useState(1);
+  const [subjects, setSubjects] = useState<Choice[]>([]);
+  const [notes, setNotes] = useState<Choice[]>([]);
+  const [subjectId, setSubjectId] = useState(params.get('subject') ?? '');
+  const [noteId, setNoteId] = useState('');
+  const [allowedHostedTarget, setAllowedHostedTarget] = useState<string>();
+  const [language, setLanguage] = useState('auto');
   const [includeContext, setIncludeContext] = useState(false);
   const [includeProgress, setIncludeProgress] = useState(false);
-  const [noteId, setNoteId] = useState('');
-  const [material, setMaterial] = useState('');
-  const [fileName, setFileName] = useState('');
+  const [attachment, setAttachment] = useState<{ name: string; text: string }>();
   const [rename, setRename] = useState('');
-  const [confirmation, setConfirmation] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [editReply, setEditReply] = useState<string>();
   const [stream, setStream] = useState('');
+  const [sending, setSending] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [chatLoading, setChatLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [historyPage, setHistoryPage] = useState(1);
-  const [historyMore, setHistoryMore] = useState(false);
-  const [listPage, setListPage] = useState(1);
-  const [listMore, setListMore] = useState(false);
-  const [draftPage, setDraftPage] = useState(1);
-  const [draftMore, setDraftMore] = useState(false);
   const controller = useRef<AbortController | null>(null);
-  const enabled = status && status.provider !== 'disabled';
-  const updateStatus = () => request<Status>('/assistant/status').then(setStatus);
-  const listChats = (query = search, page = 1) =>
-    request<Page<Chat>>(
-      `/assistant/conversations?search=${encodeURIComponent(query)}&page=${page}`,
-    ).then((result) => {
-      setChats(result.entries);
-      setListMore(result.hasMore);
-      setListPage(page);
-    });
-  const listDrafts = (page = 1) =>
-    request<Page<Draft>>(`/assistant/drafts?page=${page}`).then((result) => {
-      setDrafts(result.entries);
-      setDraftMore(result.hasMore);
-      setDraftPage(page);
-    });
-  const handle = (action: () => Promise<unknown>) => {
-    setError('');
-    void action().catch((failure: unknown) => setError(readable(failure)));
-  };
+  const chatLoad = useRef<AbortController | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const pinnedToLatest = useRef(true);
+  const transcript = useRef<HTMLDivElement>(null);
+  const historyToggle = useRef<HTMLButtonElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const enabled = Boolean(status?.eligible && status.provider !== 'disabled');
+  const allowHosted = Boolean(status?.hostedTarget && allowedHostedTarget === status.hostedTarget);
+  const hosted = status?.provider === 'compatible';
+  const finalReply = messages.at(-1);
+  const finalQuestion = messages.at(-2);
 
   useEffect(() => {
     const abort = new AbortController();
-    const config = { signal: abort.signal };
-    void Promise.all([
-      request<Status>('/assistant/status', config),
-      request<Choice[]>('/subjects', config),
-      request<{ id: string; title: string }[]>('/notes', config),
-      request<Page<Chat>>('/assistant/conversations', config),
-      request<Page<Draft>>('/assistant/drafts', config),
-      request<Recommendations>('/assistant/recommendations', config),
-    ]).then(
-      ([configStatus, available, savedNotes, history, previews, suggestions]) => {
-        setStatus(configStatus);
-        setSubjects(available);
-        setNotes(savedNotes.map((note) => ({ id: note.id, name: note.title })));
-        setChats(history.entries);
-        setListMore(history.hasMore);
-        setDrafts(previews.entries);
-        setDraftMore(previews.hasMore);
-        setRecommendations(suggestions);
-      },
-      (error: unknown) => {
-        if (!abort.signal.aborted) setError(readable(error));
+    void request<Status>('/assistant/status', { signal: abort.signal }).then(
+      setStatus,
+      (failure: unknown) => {
+        if (!abort.signal.aborted) setError(readable(failure));
       },
     );
     return () => {
       abort.abort();
       controller.current?.abort();
+      chatLoad.current?.abort();
     };
   }, []);
 
-  async function openChat(id: string, page = 1) {
-    const data = await request<{ conversation: Chat; messages: Message[]; hasMore: boolean }>(
-      `/assistant/conversations/${id}?page=${page}`,
+  useEffect(() => {
+    const abort = new AbortController();
+    const timer = window.setTimeout(
+      () => {
+        void request<Page<Chat>>(
+          `/assistant/conversations?search=${encodeURIComponent(search.trim())}&page=${historyPage}`,
+          { signal: abort.signal },
+        ).then(
+          (result) => {
+            if (abort.signal.aborted) return;
+            setHistory((previous) =>
+              historyPage === 1
+                ? result
+                : {
+                    entries: [
+                      ...previous.entries,
+                      ...result.entries.filter(
+                        (entry) => !previous.entries.some((chat) => chat.id === entry.id),
+                      ),
+                    ],
+                    hasMore: result.hasMore,
+                  },
+            );
+          },
+          (failure: unknown) => {
+            if (!abort.signal.aborted) setError(readable(failure));
+          },
+        );
+      },
+      search ? 250 : 0,
     );
-    setChat(data.conversation);
-    setSubjectId(data.conversation.subjectId ?? '');
-    setRename(data.conversation.title);
-    setMessages((existing) => (page === 1 ? data.messages : [...data.messages, ...existing]));
-    setHistoryPage(page);
-    setHistoryMore(data.hasMore);
-    setConfirmation(false);
-    setActiveDraft(undefined);
+    return () => {
+      window.clearTimeout(timer);
+      abort.abort();
+    };
+  }, [search, historyPage, reloadHistory]);
+
+  useEffect(() => {
+    if (enabled && window.matchMedia('(pointer: fine)').matches) input.current?.focus();
+  }, [enabled]);
+
+  useEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    field.style.height = 'auto';
+    field.style.height = `${Math.min(field.scrollHeight, 160)}px`;
+  }, [prompt]);
+
+  useEffect(() => {
+    const region = transcript.current;
+    if (region && pinnedToLatest.current) region.scrollTop = region.scrollHeight;
+  }, [messages, stream, busy]);
+
+  const handle = (action: () => Promise<unknown>) => {
+    setError('');
+    void action().catch((failure: unknown) => setError(readable(failure)));
+  };
+  const refreshHistory = () => {
+    setHistoryPage(1);
+    setReloadHistory((value) => value + 1);
+  };
+
+  async function openChat(id: string, page = 1) {
+    chatLoad.current?.abort();
+    const abort = new AbortController();
+    chatLoad.current = abort;
+    setChatLoading(true);
+    try {
+      const value = await request<{ conversation: Chat; messages: Message[]; hasMore: boolean }>(
+        `/assistant/conversations/${id}?page=${page}`,
+        { signal: abort.signal },
+      );
+      if (abort.signal.aborted) return;
+      if (page === 1) pinnedToLatest.current = true;
+      setChat(value.conversation);
+      setRename(value.conversation.title);
+      setMessages((previous) => (page === 1 ? value.messages : [...value.messages, ...previous]));
+      setOlder({ page, more: value.hasMore });
+      return value;
+    } catch (failure) {
+      if (!abort.signal.aborted) throw failure;
+    } finally {
+      if (!abort.signal.aborted) setChatLoading(false);
+    }
+  }
+
+  function resetComposer() {
+    setPrompt('');
+    setDraftKind(undefined);
+    setAttachment(undefined);
+    setNoteId('');
+    setEditReply(undefined);
+    setDraft(undefined);
+    setNotice('');
+    setError('');
+    setDeleteConfirm(false);
+  }
+
+  function closeMobileHistory() {
+    if (!window.matchMedia('(min-width: 1100px)').matches) {
+      setShowHistory(false);
+      historyToggle.current?.focus();
+    }
   }
 
   function newChat() {
+    pinnedToLatest.current = true;
+    chatLoad.current?.abort();
+    setChatLoading(false);
     setChat(undefined);
     setMessages([]);
-    setRename('');
-    setHistoryMore(false);
-    setActiveDraft(undefined);
-    setStream('');
-    setPrompt('');
-    setConfirmation(false);
-    setMaterial('');
-    setFileName('');
-    setNoteId('');
-    setError('');
+    setOlder({ page: 1, more: false });
+    resetComposer();
+    closeMobileHistory();
+    if (enabled) input.current?.focus();
   }
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    if (!enabled || controller.current || !prompt.trim()) return;
+  async function send(question: string, replaceReplyId?: string) {
+    if (
+      !enabled ||
+      controller.current ||
+      chatLoading ||
+      !question.trim() ||
+      (hosted && !allowHosted)
+    )
+      return;
+    question = question.trim();
+    const abort = new AbortController();
+    controller.current = abort;
     setBusy(true);
     setError('');
     setNotice('');
     setStream('');
-    const current = new AbortController();
-    controller.current = current;
-    const options = {
-      requestKey: crypto.randomUUID(),
-      prompt: prompt.trim(),
-      includeContext,
-      includeProgress,
-      style,
-      language,
-      noteId: noteId || undefined,
-      material: material || undefined,
-    };
+    setSending(question);
+    const kind = replaceReplyId ? undefined : (draftKind ?? suggestedDraft(question));
+    const context = hosted
+      ? { allowHosted, hostedTarget: allowedHostedTarget }
+      : {
+          includeContext,
+          includeProgress,
+          noteId: noteId || undefined,
+          material: attachment?.text,
+        };
+    const options = { requestKey: crypto.randomUUID(), prompt: question, language, ...context };
+    let conversation = chat;
+    let streamed = false;
     try {
-      if (isDraft(mode)) {
-        const draft = await request<Draft>(
+      if (kind) {
+        if (hosted && kind === 'plan' && !status?.evaluationPlanner)
+          throw new Error('Planner drafts require local AI.');
+        const requested = Number(
+          question.match(/\b(\d{1,2})(?:\s+|[-–])(?:day|question|quiz|card|mcq|flashcard)/i)?.[1] ??
+            3,
+        );
+        const reference =
+          finalReply?.role === 'assistant' &&
+          /\b(this|above|previous|explanation)\b/i.test(question)
+            ? `\nPrior response for reference: ${finalReply.text}`
+            : '';
+        const created = await request<Draft>(
           '/assistant/drafts',
           json(
             'POST',
             {
               ...options,
-              kind: mode,
-              subjectId: subjectId || undefined,
-              count,
-              difficulty,
-              availableMinutes,
-              preferredStart: preferredStart ? `${preferredStart}:00.000Z` : undefined,
+              prompt: `${question}${reference}`.slice(0, 2400),
+              kind,
+              count: Math.max(1, Math.min(8, requested)),
+              subjectId: hosted ? undefined : subjectId || undefined,
             },
-            current.signal,
+            abort.signal,
           ),
         );
-        await listDrafts();
-        setActiveDraft(draft.id);
+        setDraft(created);
+        setDrafts(undefined);
         setNotice('Draft ready for review.');
       } else {
-        const conversation =
-          chat ??
-          (await request<Chat>(
+        if (!conversation) {
+          // Creation can finish even when generation is stopped, so retries reuse the same conversation.
+          conversation = await request<Chat>(
             '/assistant/conversations',
-            json(
-              'POST',
-              { title: prompt.trim().slice(0, 80), subjectId: subjectId || null },
-              current.signal,
-            ),
-          ));
-        setChat(conversation);
-        setRename(conversation.title);
+            json('POST', {
+              title: conversationTitle(question),
+              subjectId: hosted ? null : subjectId || null,
+            }),
+          );
+          setChat(conversation);
+          setRename(conversation.title);
+          refreshHistory();
+        }
         const response = await fetch(
           `${base}/assistant/conversations/${conversation.id}/messages`,
           {
             credentials: 'include',
-            ...json('POST', { ...options, mode }, current.signal),
+            ...json('POST', { ...options, replaceReplyId }, abort.signal),
           },
         );
-        await readStream(response, (chunk) => setStream((old) => old + chunk));
+        await readStream(response, (chunk) => {
+          streamed = true;
+          setStream((value) => value + chunk);
+        });
         await openChat(conversation.id);
-        await listChats();
+        refreshHistory();
         setNotice('Response saved.');
       }
       setPrompt('');
-    } catch (error) {
-      setError(
-        current.signal.aborted
-          ? 'Generation stopped. Your prompt is ready to retry.'
-          : readable(error),
-      );
+      setAttachment(undefined);
+      setNoteId('');
+      setEditReply(undefined);
+      setDraftKind(undefined);
+    } catch (failure) {
+      let recovered = false;
+      if (streamed && conversation && !kind) {
+        const result = await openChat(conversation.id).catch(() => undefined);
+        const latest = result?.messages.at(-1);
+        const user = result?.messages.at(-2);
+        if (!replaceReplyId && latest?.id !== finalReply?.id && user?.text === question) {
+          recovered = true;
+          setPrompt('');
+          setAttachment(undefined);
+          setNoteId('');
+          setNotice('Response saved.');
+          refreshHistory();
+        }
+      }
+      if (!recovered) {
+        setPrompt(question);
+        setError(
+          abort.signal.aborted
+            ? 'Generation stopped. Your message is ready to retry.'
+            : readable(failure),
+        );
+      }
     } finally {
       setStream('');
+      setSending(undefined);
       setBusy(false);
       controller.current = null;
-      void updateStatus().catch(() => undefined);
+      void request<Status>('/assistant/status').then(setStatus, () => undefined);
     }
   }
 
-  async function importText(file?: File) {
+  async function importText(file: File | undefined) {
     if (!file) return;
-    const supported =
-      (!file.type || file.type === 'text/plain') && file.name.toLowerCase().endsWith('.txt');
-    if (!supported || !file.size || file.size > 16_384)
-      throw new Error('Choose a UTF-8 .txt file of at most 16 KB.');
-    const decoded = new TextDecoder('utf-8', { fatal: true })
-      .decode(await file.arrayBuffer())
-      .trim();
-    if (
-      !decoded ||
-      decoded.length > 3500 ||
-      Array.from(decoded).some(
+    try {
+      if (!/\.(txt|md|csv)$/i.test(file.name) || file.size > 14_000)
+        throw new Error('Choose a UTF-8 .txt, .md or .csv file of up to 3,500 characters.');
+      const text = new TextDecoder('utf-8', { fatal: true })
+        .decode(await file.arrayBuffer())
+        .trim();
+      const hasControls = Array.from(text).some(
         (character) => character.charCodeAt(0) < 32 && !['\n', '\r', '\t'].includes(character),
-      )
-    )
-      throw new Error('Text materials must contain 1 to 3,500 printable characters.');
-    setNoteId('');
-    setMaterial(decoded);
-    setFileName(file.name);
+      );
+      if (!text || text.length > 3500 || hasControls)
+        throw new Error('Choose a UTF-8 text file of up to 3,500 characters.');
+      setError('');
+      setNoteId('');
+      setAttachment({ name: file.name, text });
+    } catch {
+      setError('Choose a UTF-8 .txt, .md or .csv file of up to 3,500 characters.');
+    }
   }
 
-  const preview = drafts.find((draft) => draft.id === activeDraft);
-  const chooseSubject = (value: string) => {
-    setSubjectId(value);
-    if (chat && !isDraft(mode))
-      handle(async () => {
-        await request(
-          `/assistant/conversations/${chat.id}`,
-          json('PATCH', { subjectId: value || null }),
-        );
-        setChat({ ...chat, subjectId: value || null });
-      });
-  };
+  async function getDrafts(page = 1) {
+    const result = await request<Page<Draft>>(`/assistant/drafts?page=${page}`);
+    setDrafts((previous) =>
+      page === 1
+        ? result
+        : { entries: [...(previous?.entries ?? []), ...result.entries], hasMore: result.hasMore },
+    );
+    setDraftPage(page);
+  }
+
+  const grouped = historyGroups.map((group) => ({
+    group,
+    entries: history.entries.filter((item) => historyGroup(item.updatedAt) === group),
+  }));
+
   return (
-    <div className="page-stack product-page ai-page">
-      <header className="page-heading">
+    <div className="product-page chat-workspace">
+      <div className="chat-heading">
         <div>
-          <h2>AI Study Assistant</h2>
-          <p>Study, practise, and review with your chosen context.</p>
+          <h2>Study Assistant</h2>
+          {status?.provider === 'test' && <p>Test fixture provider · simulated responses</p>}
         </div>
-      </header>
-      {status?.provider === 'disabled' && (
-        <p className="dashboard-panel" role="status">
-          The AI provider is disabled. Conversation history and saved drafts remain available.
-        </p>
-      )}
-      {status?.provider === 'test' && (
-        <p className="dashboard-panel" role="status">
-          Test fixture provider. Responses are for automated testing.
-        </p>
-      )}
-      {status?.provider === 'ollama' && (
-        <p>
-          Model runs on this application host. Your prompts and selected context are processed by
-          local Ollama.
-        </p>
-      )}
-      {error && (
-        <p className="inline-error-panel" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="ai-workspace">
-        <details className="dashboard-panel ai-sidebar" open>
-          <summary>Conversations and drafts</summary>
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={newChat}>
+        <div className="chat-actions">
+          <button
+            ref={historyToggle}
+            type="button"
+            className="btn btn-secondary"
+            aria-expanded={showHistory}
+            aria-controls="assistant-history"
+            onClick={() => setShowHistory((value) => !value)}
+          >
+            Chat history
+          </button>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={newChat}>
             New chat
           </button>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              handle(() => listChats());
+        </div>
+      </div>
+      <div className={`chat-grid ${showHistory ? 'chat-grid-open' : ''}`}>
+        <aside
+          id="assistant-history"
+          aria-label="Conversation history"
+          hidden={!showHistory}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              setShowHistory(false);
+              historyToggle.current?.focus();
+            }
+          }}
+        >
+          <label className="field-label">
+            Search chats
+            <input
+              type="search"
+              value={search}
+              maxLength={80}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setHistoryPage(1);
+              }}
+            />
+          </label>
+          {grouped.map(
+            ({ group, entries }) =>
+              entries.length > 0 && (
+                <section key={group} className="chat-history-group">
+                  <h3>{group}</h3>
+                  <ul>
+                    {entries.map((item) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-current={chat?.id === item.id || undefined}
+                          onClick={() => {
+                            resetComposer();
+                            closeMobileHistory();
+                            handle(() => openChat(item.id));
+                          }}
+                        >
+                          {item.title}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ),
+          )}
+          {!history.entries.length && <p>No conversations found.</p>}
+          {history.hasMore && (
+            <button
+              type="button"
+              className="text-action"
+              onClick={() => setHistoryPage((page) => Math.min(100, page + 1))}
+            >
+              Load more chats
+            </button>
+          )}
+          <details
+            onToggle={(event) => {
+              if (event.currentTarget.open && !drafts) handle(() => getDrafts());
             }}
           >
-            <label>
-              Search titles
-              <input
-                type="search"
-                maxLength={80}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </label>
-            <button type="submit" className="btn btn-secondary" disabled={busy}>
-              Search
-            </button>
-          </form>
-          {chats.length ? (
-            <ul className="ai-nav-list">
-              {chats.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    aria-current={chat?.id === item.id ? 'true' : undefined}
-                    disabled={busy}
-                    onClick={() => handle(() => openChat(item.id))}
-                  >
-                    {item.title}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>No conversations found.</p>
-          )}
-          <div className="ai-actions">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={busy || listPage === 1}
-              onClick={() => handle(() => listChats(search, listPage - 1))}
-            >
-              Newer chats
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={busy || !listMore}
-              onClick={() => handle(() => listChats(search, listPage + 1))}
-            >
-              Older chats
-            </button>
-          </div>
-          <h3>Drafts</h3>
-          {drafts.length ? (
-            <ul className="ai-nav-list">
-              {drafts.map((draft) => (
-                <li key={draft.id}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={busy}
-                    aria-current={activeDraft === draft.id ? 'true' : undefined}
-                    onClick={() => setActiveDraft(draft.id)}
-                  >
-                    {draft.content.title}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>No drafts yet.</p>
-          )}
-          <div className="ai-actions">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={busy || draftPage === 1}
-              onClick={() => handle(() => listDrafts(draftPage - 1))}
-            >
-              Newer drafts
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={busy || !draftMore}
-              onClick={() => handle(() => listDrafts(draftPage + 1))}
-            >
-              Older drafts
-            </button>
-          </div>
-        </details>
-        <div className="ai-main">
+            <summary>Saved drafts</summary>
+            {drafts && !drafts.entries.length && <p>No drafts yet.</p>}
+            {drafts?.entries.map((item) => (
+              <button
+                className="text-action"
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setDraft(item);
+                  closeMobileHistory();
+                }}
+              >
+                {item.content.title}
+              </button>
+            ))}
+            {drafts?.hasMore && (
+              <button
+                type="button"
+                className="text-action"
+                onClick={() => handle(() => getDrafts(draftPage + 1))}
+              >
+                Load more drafts
+              </button>
+            )}
+          </details>
+        </aside>
+        <section className="chat-main" aria-label="Conversation">
           {chat && (
-            <section
-              className="dashboard-panel ai-conversation-controls"
-              aria-label="Manage conversation"
-            >
-              <label>
-                Conversation title
-                <input
-                  value={rename}
-                  maxLength={100}
-                  onChange={(event) => setRename(event.target.value)}
-                />
-              </label>
-              <div className="ai-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={busy || !rename.trim()}
-                  onClick={() =>
-                    handle(async () => {
-                      await request(
-                        `/assistant/conversations/${chat.id}`,
-                        json('PATCH', { title: rename.trim() }),
-                      );
-                      await openChat(chat.id);
-                      await listChats();
-                    })
-                  }
-                >
+            <details className="chat-menu">
+              <summary>Conversation actions</summary>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  handle(async () => {
+                    await request(
+                      `/assistant/conversations/${chat.id}`,
+                      json('PATCH', { title: rename.trim() }),
+                    );
+                    setChat({ ...chat, title: rename.trim() });
+                    refreshHistory();
+                    setNotice('Chat renamed.');
+                  });
+                }}
+              >
+                <label className="field-label">
+                  Conversation title
+                  <input
+                    value={rename}
+                    maxLength={100}
+                    onChange={(event) => setRename(event.target.value)}
+                    required
+                  />
+                </label>
+                <button className="btn btn-secondary" type="submit" disabled={busy}>
                   Rename chat
                 </button>
+              </form>
+              {deleteConfirm ? (
+                <div className="chat-actions">
+                  <button
+                    className="btn btn-secondary"
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      handle(async () => {
+                        await request(`/assistant/conversations/${chat.id}`, { method: 'DELETE' });
+                        newChat();
+                        refreshHistory();
+                        setNotice('Chat deleted.');
+                      })
+                    }
+                  >
+                    Confirm deletion
+                  </button>
+                  <button
+                    className="text-action"
+                    type="button"
+                    onClick={() => setDeleteConfirm(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className="text-action"
                   disabled={busy}
-                  onClick={() => setConfirmation(true)}
+                  onClick={() => setDeleteConfirm(true)}
                 >
                   Delete chat
                 </button>
-              </div>
-              {confirmation && (
-                <div>
-                  <p>Delete this conversation and its messages?</p>
-                  <div className="ai-actions">
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => setConfirmation(false)}
-                    >
-                      Keep chat
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() =>
-                        handle(async () => {
-                          await request(`/assistant/conversations/${chat.id}`, {
-                            method: 'DELETE',
-                          });
-                          newChat();
-                          await listChats();
-                        })
-                      }
-                    >
-                      Confirm deletion
-                    </button>
-                  </div>
-                </div>
               )}
-            </section>
+            </details>
           )}
-          {preview && (
-            <DraftPreview
-              key={`${preview.id}:${Boolean(preview.saved)}`}
-              draft={preview}
-              onSaved={() => handle(() => listDrafts())}
-              onDeleted={() => {
-                setActiveDraft(undefined);
-                handle(() => listDrafts());
-              }}
-            />
-          )}
-          <section className="dashboard-panel ai-transcript" aria-label="Conversation history">
-            {historyMore && chat && (
+          <div
+            ref={transcript}
+            onScroll={(event) => {
+              const region = event.currentTarget;
+              pinnedToLatest.current =
+                region.scrollHeight - region.scrollTop - region.clientHeight < 48;
+            }}
+            className="chat-transcript"
+          >
+            {chatLoading && <p role="status">Loading conversation…</p>}
+            {!messages.length && !sending && !draft && !chatLoading && (
+              <div className="chat-welcome">
+                <h3>
+                  {!status
+                    ? 'Checking assistant availability…'
+                    : enabled
+                      ? 'How can I help you today?'
+                      : 'AI chat is unavailable'}
+                </h3>
+                {enabled && (
+                  <p>Ask a question, work through an idea, or draft something to study.</p>
+                )}
+                {enabled && (
+                  <div className="chat-actions">
+                    {['Explain a concept', 'Brainstorm ideas', 'Practice an interview'].map(
+                      (starter) => (
+                        <button
+                          className="btn btn-secondary"
+                          key={starter}
+                          type="button"
+                          onClick={() => {
+                            setPrompt(starter);
+                            input.current?.focus();
+                          }}
+                        >
+                          {starter}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            {older.more && chat && (
               <button
                 type="button"
-                disabled={busy}
-                className="btn btn-secondary"
-                onClick={() => handle(() => openChat(chat.id, historyPage + 1))}
+                disabled={busy || chatLoading}
+                className="text-action"
+                onClick={() => handle(() => openChat(chat.id, older.page + 1))}
               >
-                Load older messages
+                Load earlier messages
               </button>
             )}
-            {!messages.length && !stream && (
-              <>
-                <h3>What would you like to study?</h3>
-                <div className="ai-actions">
-                  {[
-                    'Explain fractions with an example',
-                    'Help me revise for a short-answer exam',
-                  ].map((sample) => (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={!enabled || busy}
-                      key={sample}
-                      onClick={() => setPrompt(sample)}
-                    >
-                      {sample}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
             {messages.map((message) => (
-              <article key={message.id}>
-                <h3>{message.role === 'user' ? 'You' : 'Study Assistant'}</h3>
-                <Markdown text={message.text} />
+              <article
+                className={`chat-message chat-message-${message.role}`}
+                key={message.id}
+                aria-label={message.role === 'user' ? 'Your message' : 'Assistant response'}
+              >
+                {message.role === 'assistant' ? (
+                  <Markdown text={message.text} />
+                ) : (
+                  <p>{message.text}</p>
+                )}
                 {message.role === 'assistant' && (
                   <button
+                    className="text-action"
                     type="button"
-                    className="btn btn-secondary"
-                    onClick={() =>
-                      handle(async () => {
-                        await navigator.clipboard.writeText(message.text);
-                        setNotice('Response copied.');
-                      })
-                    }
+                    onClick={() => {
+                      void navigator.clipboard.writeText(message.text).then(
+                        () => setNotice('Response copied.'),
+                        () => setError('Could not copy response.'),
+                      );
+                    }}
                   >
                     Copy response
                   </button>
                 )}
+                {enabled && message.id === finalReply?.id && finalQuestion?.role === 'user' && (
+                  <button
+                    type="button"
+                    className="text-action"
+                    disabled={busy || chatLoading || (hosted && !allowHosted)}
+                    onClick={() => void send(finalQuestion.text, message.id)}
+                  >
+                    Regenerate response
+                  </button>
+                )}
+                {enabled &&
+                  message.id === finalQuestion?.id &&
+                  finalReply?.role === 'assistant' && (
+                    <button
+                      type="button"
+                      className="text-action"
+                      disabled={busy || chatLoading}
+                      onClick={() => {
+                        setEditReply(finalReply.id);
+                        setPrompt(message.text);
+                        input.current?.focus();
+                      }}
+                    >
+                      Edit message
+                    </button>
+                  )}
               </article>
             ))}
+            {sending && (
+              <article className="chat-message chat-message-user" aria-label="Message being sent">
+                <p>{sending}</p>
+              </article>
+            )}
             {stream && (
-              <article aria-busy="true">
-                <h3>Study Assistant</h3>
+              <article className="chat-message chat-message-assistant">
                 <Markdown text={stream} />
               </article>
             )}
-            {busy && (
-              <p role="status">
-                {isDraft(mode) ? 'Generating a draft…' : 'Generating a response…'}
-              </p>
+            {draft && (
+              <DraftPreview
+                key={draft.id}
+                draft={draft}
+                onSaved={(saved) => {
+                  setDraft({ ...draft, saved });
+                  setDrafts(undefined);
+                }}
+                onDeleted={() => {
+                  setDraft(undefined);
+                  setDrafts(undefined);
+                }}
+              />
             )}
-            {notice && <p role="status">{notice}</p>}
-          </section>
-          <form className="dashboard-panel ai-composer" onSubmit={send}>
-            <div className="ai-fields">
+          </div>
+          <p className="chat-status" role="status">
+            {busy ? 'Generating…' : notice}
+          </p>
+          {error && (
+            <p className="chat-error" role="alert">
+              {error}
+            </p>
+          )}
+          {status?.needsAdultAttestation && (
+            <form
+              className="chat-composer"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                const form = event.currentTarget;
+                const fields = new FormData(form);
+                setConfirmingAdult(true);
+                setError('');
+                try {
+                  await request(
+                    '/assistant/eligibility',
+                    json('POST', {
+                      adult: fields.get('adult') === 'on',
+                      password: fields.get('password'),
+                    }),
+                  );
+                  setStatus(await request<Status>('/assistant/status'));
+                } catch (failure) {
+                  setError(failure instanceof Error ? failure.message : 'Confirmation failed.');
+                } finally {
+                  form.reset();
+                  setConfirmingAdult(false);
+                }
+              }}
+            >
               <label>
-                Study mode
-                <select
-                  disabled={busy}
-                  value={mode}
-                  onChange={(event) => setMode(event.target.value as Mode)}
-                >
-                  {Object.entries(modes).map(([value, label]) => (
-                    <option value={value} key={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                <input name="adult" type="checkbox" required /> I confirm that I am 18 or older.
               </label>
               <label>
-                Assistant subject
-                <select
-                  disabled={busy}
-                  value={subjectId}
-                  onChange={(event) => chooseSubject(event.target.value)}
-                >
-                  <option value="">No subject</option>
-                  {subjects.map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
+                Confirm your SmartStudy password
+                <input name="password" type="password" autoComplete="current-password" required />
               </label>
-              {isDraft(mode) && (
-                <>
-                  <label>
-                    Items
-                    <input
-                      type="number"
-                      min={1}
-                      max={8}
-                      required
-                      disabled={busy}
-                      value={count}
-                      onChange={(event) => setCount(Number(event.target.value))}
-                    />
-                  </label>
-                  {mode === 'quiz' && (
-                    <label>
-                      Difficulty
-                      <select
-                        value={difficulty}
-                        disabled={busy}
-                        onChange={(event) => setDifficulty(event.target.value)}
-                      >
-                        <option>introductory</option>
-                        <option>intermediate</option>
-                        <option>challenging</option>
-                      </select>
-                    </label>
-                  )}
-                  {mode === 'plan' && (
-                    <label>
-                      Available minutes
-                      <input
-                        type="number"
-                        min={5}
-                        max={960}
-                        required
-                        disabled={busy}
-                        value={availableMinutes}
-                        onChange={(event) => setAvailableMinutes(Number(event.target.value))}
-                      />
-                    </label>
-                  )}
-                </>
+              <button className="btn" type="submit" disabled={confirmingAdult}>
+                Confirm eligibility
+              </button>
+            </form>
+          )}
+          {status && !status.eligible && !status.needsAdultAttestation && (
+            <p className="chat-unavailable">Hosted AI is limited to approved accounts.</p>
+          )}
+          {status?.health === 'unavailable' && !error && (
+            <p className="chat-unavailable">
+              The model is currently unavailable. You can retry or open saved chats.
+            </p>
+          )}
+          {status?.provider === 'disabled' && (
+            <p className="chat-unavailable">
+              The AI provider is disabled. Conversation history and saved drafts remain available.
+            </p>
+          )}
+          {enabled && (
+            <form
+              className="chat-composer"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void send(prompt, editReply);
+              }}
+            >
+              {hosted && (
+                <p className="chat-disclosure">
+                  Messages and recent chat context are sent to {status?.hostedTarget}. Keep personal
+                  data out of messages.
+                </p>
               )}
-            </div>
-            <details>
-              <summary>Context and response preferences</summary>
-              <div className="ai-fields">
-                <label className="ai-check">
+              {hosted && (
+                <label className="chat-check">
                   <input
                     type="checkbox"
-                    disabled={busy}
-                    checked={includeContext}
-                    onChange={(event) => setIncludeContext(event.target.checked)}
+                    checked={allowHosted}
+                    onChange={(event) =>
+                      setAllowedHostedTarget(
+                        event.target.checked ? (status?.hostedTarget ?? undefined) : undefined,
+                      )
+                    }
                   />{' '}
-                  Include academic profile
+                  I consent to hosted processing for this session
                 </label>
-                <label className="ai-check">
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    checked={includeProgress}
-                    onChange={(event) => setIncludeProgress(event.target.checked)}
-                  />{' '}
-                  Include recent study indicators
-                </label>
-                <label>
-                  Saved note
-                  <select
-                    disabled={busy}
-                    value={noteId}
-                    onChange={(event) => {
-                      setNoteId(event.target.value);
-                      if (event.target.value) {
-                        setMaterial('');
-                        setFileName('');
-                      }
+              )}
+              {attachment && (
+                <div className="chat-actions">
+                  <span>Selected text · {attachment.name}</span>
+                  <button
+                    type="button"
+                    className="text-action"
+                    onClick={() => setAttachment(undefined)}
+                  >
+                    Remove attachment
+                  </button>
+                </div>
+              )}
+              {editReply && (
+                <div className="chat-actions">
+                  <span>Editing your latest message</span>
+                  <button
+                    type="button"
+                    className="text-action"
+                    onClick={() => {
+                      setEditReply(undefined);
+                      setPrompt('');
                     }}
                   >
-                    <option value="">No note</option>
-                    {notes.map(({ id, name }) => (
-                      <option key={id} value={id}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Import plain text
-                  <input
-                    type="file"
-                    accept=".txt,text/plain"
-                    disabled={busy}
-                    onChange={(event) => {
-                      const file = event.currentTarget.files?.[0];
-                      event.currentTarget.value = '';
-                      handle(() => importText(file));
-                    }}
-                  />
-                </label>
-                {fileName && (
-                  <div>
-                    <p>Selected text · {fileName}</p>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={busy}
-                      onClick={() => {
-                        setMaterial('');
-                        setFileName('');
-                      }}
-                    >
-                      Remove text
-                    </button>
-                  </div>
-                )}
-                <label>
-                  Style
-                  <select
-                    disabled={busy}
-                    value={style}
-                    onChange={(event) => setStyle(event.target.value)}
-                  >
-                    <option>guided</option>
-                    <option>concise</option>
-                    <option>detailed</option>
-                  </select>
-                </label>
-                <label>
-                  Language
-                  <select
-                    disabled={busy}
-                    value={language}
-                    onChange={(event) => setLanguage(event.target.value)}
-                  >
-                    {['English', 'Hindi', 'Spanish', 'French'].map((item) => (
-                      <option key={item}>{item}</option>
-                    ))}
-                  </select>
-                </label>
-                {mode === 'plan' && (
-                  <label>
-                    First session (UTC)
-                    <input
-                      type="datetime-local"
-                      disabled={busy}
-                      value={preferredStart}
-                      onChange={(event) => setPreferredStart(event.target.value)}
-                    />
-                  </label>
-                )}
-              </div>
-            </details>
-            <label>
-              Study prompt
+                    Cancel edit
+                  </button>
+                </div>
+              )}
+              <label className="progress-visually-hidden" htmlFor="assistant-message">
+                Message
+              </label>
               <textarea
-                rows={4}
-                required
-                disabled={!enabled || busy}
+                id="assistant-message"
+                ref={input}
                 value={prompt}
+                rows={1}
                 maxLength={2400}
+                disabled={!enabled}
+                placeholder="Ask anything..."
                 onChange={(event) => setPrompt(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                  if (
+                    event.key === 'Enter' &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing &&
+                    window.matchMedia('(pointer: fine)').matches
+                  ) {
                     event.preventDefault();
                     event.currentTarget.form?.requestSubmit();
                   }
                 }}
               />
-            </label>
-            <p>
-              {prompt.length}/2,400 characters
-              {status ? ` · ${status.used} of ${status.limit} requests used today (UTC)` : ''}
-            </p>
-            {status && (status.inputTokens !== null || status.outputTokens !== null) && (
-              <p>
-                {status.inputTokens ?? '—'} input and {status.outputTokens ?? '—'} output tokens
-                reported today.
-              </p>
-            )}
-            <div className="ai-actions">
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={!enabled || busy || !prompt.trim()}
-              >
-                {isDraft(mode) ? 'Generate draft' : 'Send message'}
-              </button>
-              {busy && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => controller.current?.abort()}
-                >
-                  Stop generation
-                </button>
-              )}
-            </div>
-          </form>
-        </div>
-      </div>
-      {recommendations && (
-        <section className="dashboard-panel ai-recommendations">
-          <h3>From your study records</h3>
-          <p>
-            {recommendations.reviews} due card reviews · {recommendations.tasks} deadlines within
-            seven days
-          </p>
-          {recommendations.attempts
-            .filter((attempt) => attempt.percentage < 80)
-            .slice(0, 3)
-            .map((attempt, index) => (
-              <p key={index}>
-                Revisit {attempt.quiz.title} · recorded accuracy {attempt.percentage}%
-              </p>
-            ))}
+              <div className="chat-composer-bar">
+                <div className="chat-actions">
+                  {enabled && !hosted && (
+                    <>
+                      <input
+                        ref={fileInput}
+                        aria-label="Import plain text"
+                        type="file"
+                        hidden
+                        accept=".txt,.md,.csv"
+                        onChange={(event) => {
+                          void importText(event.currentTarget.files?.[0]);
+                          event.currentTarget.value = '';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={busy}
+                        title="UTF-8 .txt, .md, or .csv"
+                        onClick={() => fileInput.current?.click()}
+                      >
+                        Attach text
+                      </button>
+                    </>
+                  )}
+                  {enabled && (
+                    <details
+                      className="chat-tools"
+                      onToggle={(event) => {
+                        if (event.currentTarget.open && !hosted && !subjects.length)
+                          handle(async () => {
+                            const [allSubjects, allNotes] = await Promise.all([
+                              request<Choice[]>('/subjects'),
+                              request<{ id: string; title: string }[]>('/notes'),
+                            ]);
+                            setSubjects(allSubjects);
+                            setNotes(allNotes.map((item) => ({ id: item.id, name: item.title })));
+                          });
+                      }}
+                    >
+                      <summary>Tools and context</summary>
+                      <label className="field-label">
+                        Response language
+                        <select
+                          value={language}
+                          onChange={(event) => setLanguage(event.target.value)}
+                        >
+                          <option value="auto">Automatic</option>
+                          {['English', 'Hindi', 'Hinglish', 'Punjabi', 'Spanish', 'French'].map(
+                            (option) => (
+                              <option key={option}>{option}</option>
+                            ),
+                          )}
+                        </select>
+                      </label>
+                      <label className="field-label">
+                        Draft type
+                        <select
+                          value={draftKind ?? ''}
+                          onChange={(event) =>
+                            setDraftKind((event.target.value || undefined) as Kind | undefined)
+                          }
+                        >
+                          <option value="">Automatic</option>
+                          <option value="quiz">Quiz</option>
+                          <option value="flashcards">Flashcards</option>
+                          {(!hosted || status?.evaluationPlanner) && (
+                            <option value="plan">Study plan</option>
+                          )}
+                        </select>
+                      </label>
+                      {!hosted && (
+                        <>
+                          {!chat && (
+                            <label className="field-label">
+                              Subject
+                              <select
+                                value={subjectId}
+                                onChange={(event) => setSubjectId(event.target.value)}
+                              >
+                                <option value="">No subject</option>
+                                {subjects.map((item) => (
+                                  <option value={item.id} key={item.id}>
+                                    {item.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                          <label className="field-label">
+                            Saved note
+                            <select
+                              value={noteId}
+                              onChange={(event) => {
+                                setNoteId(event.target.value);
+                                setAttachment(undefined);
+                              }}
+                            >
+                              <option value="">No note</option>
+                              {notes.map((item) => (
+                                <option value={item.id} key={item.id}>
+                                  {item.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="chat-check">
+                            <input
+                              type="checkbox"
+                              checked={includeContext}
+                              onChange={(event) => setIncludeContext(event.target.checked)}
+                            />{' '}
+                            Include academic profile
+                          </label>
+                          <label className="chat-check">
+                            <input
+                              type="checkbox"
+                              checked={includeProgress}
+                              onChange={(event) => setIncludeProgress(event.target.checked)}
+                            />{' '}
+                            Include recent study activity
+                          </label>
+                        </>
+                      )}
+                    </details>
+                  )}
+                </div>
+                {busy ? (
+                  <button
+                    key="stop"
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => controller.current?.abort()}
+                  >
+                    Stop generation
+                  </button>
+                ) : (
+                  <button
+                    key="send"
+                    type="submit"
+                    className="btn btn-primary"
+                    aria-label="Send message"
+                    disabled={!enabled || chatLoading || !prompt.trim() || (hosted && !allowHosted)}
+                  >
+                    <span aria-hidden="true">↑</span> Send
+                  </button>
+                )}
+              </div>
+              <small className="chat-disclosure">
+                {status && enabled ? `${status.used}/${status.limit} completed today · ` : ''}Model
+                responses may be inaccurate. Live web access is unavailable.
+              </small>
+            </form>
+          )}
         </section>
-      )}
+      </div>
     </div>
   );
 }
