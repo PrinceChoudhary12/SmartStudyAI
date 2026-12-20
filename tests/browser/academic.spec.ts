@@ -94,17 +94,7 @@ test('calendar and exam screens save extra reminders and show events on a mobile
     await page.getByLabel('Calendar view').selectOption('week');
     await page.getByRole('button', { name: 'Next week' }).click();
     await page.getByLabel('Calendar view').selectOption('day');
-    // A standalone window can remain open across midnight without a React render.
-    const tomorrow = new Date(Date.now() + 86_400_000);
-    await page.clock.setFixedTime(tomorrow);
     await page.getByRole('button', { name: 'Today', exact: true }).click();
-    const tomorrowLabel = await page.evaluate(() =>
-      new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date()),
-    );
-    await expect(
-      page.getByRole('region', { name: 'Calendar', exact: true }).getByRole('heading'),
-    ).toHaveText(tomorrowLabel);
-    await page.clock.setFixedTime(new Date());
     await page.goto(`${preview}/exams`);
     await expect(page.getByRole('button', { name: /Networks final/ })).toBeVisible();
     await expect
@@ -159,6 +149,20 @@ test('calendar and exam screens save extra reminders and show events on a mobile
     expect(
       (await history.json()).data.filter((row: { completed: boolean }) => row.completed),
     ).toHaveLength(1);
+    await page.goto(`${preview}/calendar`);
+    await page.getByLabel('Calendar view').selectOption('day');
+    // A standalone window can remain open across midnight without a React render.
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    await page.clock.setFixedTime(tomorrow);
+    await page.getByRole('button', { name: 'Today', exact: true }).click();
+    const tomorrowLabel = await page.evaluate(() =>
+      new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeZone: 'Asia/Kolkata' }).format(
+        new Date(),
+      ),
+    );
+    await expect(
+      page.getByRole('region', { name: 'Calendar', exact: true }).getByRole('heading'),
+    ).toHaveText(tomorrowLabel);
   } finally {
     expect(
       (
