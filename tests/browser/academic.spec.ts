@@ -30,6 +30,26 @@ test('calendar and exam screens save extra reminders and show events on a mobile
         })
       ).status(),
     ).toBe(200);
+    await page.goto(`${preview}/settings`);
+    const appearance = page.getByText('Appearance', { exact: true });
+    await expect(page.getByRole('group', { name: 'Color theme' })).toBeHidden();
+    await appearance.click();
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    await expect(page.getByLabel('Action feedback').getByRole('status')).toHaveText(
+      'Color theme saved on this device.',
+    );
+    await page.reload();
+    await appearance.click();
+    await expect(page.getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.getByRole('button', { name: 'Light', exact: true }).click();
+    await page.getByText('Notifications and reminders', { exact: true }).click();
+    await page.getByRole('link', { name: 'Notification settings', exact: true }).click();
+    await expect(page.getByLabel('Preferred reminder time')).toBeHidden();
+    await page.getByLabel('Schedule a daily study reminder').check();
+    await expect(page.getByLabel('Preferred reminder time')).toBeVisible();
     await page.goto(`${preview}/calendar?new=exam`);
     const today = await page.evaluate(() =>
       new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(new Date()),
@@ -74,7 +94,17 @@ test('calendar and exam screens save extra reminders and show events on a mobile
     await page.getByLabel('Calendar view').selectOption('week');
     await page.getByRole('button', { name: 'Next week' }).click();
     await page.getByLabel('Calendar view').selectOption('day');
+    // A standalone window can remain open across midnight without a React render.
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    await page.clock.setFixedTime(tomorrow);
     await page.getByRole('button', { name: 'Today', exact: true }).click();
+    const tomorrowLabel = await page.evaluate(() =>
+      new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date()),
+    );
+    await expect(
+      page.getByRole('region', { name: 'Calendar', exact: true }).getByRole('heading'),
+    ).toHaveText(tomorrowLabel);
+    await page.clock.setFixedTime(new Date());
     await page.goto(`${preview}/exams`);
     await expect(page.getByRole('button', { name: /Networks final/ })).toBeVisible();
     await expect

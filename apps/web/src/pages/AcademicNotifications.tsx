@@ -340,15 +340,17 @@ export function NotificationSettingsPage() {
                 onChange={(e) => setPrefs({ ...prefs, timeZone: e.target.value })}
               />
             </label>
-            <label>
-              Preferred reminder time
-              <input
-                type="time"
-                required
-                value={prefs.preferredTime}
-                onChange={(e) => setPrefs({ ...prefs, preferredTime: e.target.value })}
-              />
-            </label>
+            {prefs.dailyStudy && (
+              <label>
+                Preferred reminder time
+                <input
+                  type="time"
+                  required
+                  value={prefs.preferredTime}
+                  onChange={(e) => setPrefs({ ...prefs, preferredTime: e.target.value })}
+                />
+              </label>
+            )}
           </div>
           <fieldset>
             <legend>Quiet hours</legend>

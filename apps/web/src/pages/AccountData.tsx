@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { feedback } from '../lib/feedback';
 const base = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 
 export function AccountData() {
@@ -56,6 +57,7 @@ export function AccountData() {
                 link.click();
                 window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                 setMode(undefined);
+                feedback('success', 'Private data export is ready. Your download has started.');
               } catch (failure) {
                 setError(failure instanceof Error ? failure.message : 'Account request failed.');
               } finally {
@@ -91,6 +93,7 @@ export function AccountData() {
               disabled={pending}
               onClick={() => {
                 setMode(undefined);
+                feedback('success', 'Private data export is ready. Your download has started.');
                 setError('');
               }}
             >

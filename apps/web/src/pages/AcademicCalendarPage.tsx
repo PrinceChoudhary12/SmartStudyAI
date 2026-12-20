@@ -464,7 +464,9 @@ export function AcademicCalendarPage({ exams = false }: { exams?: boolean }) {
                       ? 'In notification history'
                       : reminder.state === 'expired'
                         ? 'Expired'
-                        : 'Scheduled'}
+                        : reminder.state === 'claimed'
+                          ? 'Processing'
+                          : 'Scheduled'}
                   </li>
                 ))}
               </ul>
@@ -553,8 +555,9 @@ export function AcademicCalendarPage({ exams = false }: { exams?: boolean }) {
               <button
                 className="btn btn-secondary"
                 onClick={() => {
-                  setDay(today);
-                  setAnchor(today);
+                  const currentDay = nowInZone(zone);
+                  setDay(currentDay);
+                  setAnchor(currentDay);
                 }}
               >
                 Today

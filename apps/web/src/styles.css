@@ -726,6 +726,32 @@ select:focus-visible {
   display: grid;
   gap: 10px;
 }
+.settings-directory {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.settings-directory details {
+  padding-inline: clamp(12px, 3vw, 24px);
+}
+.settings-directory details + details {
+  border-top: 1px solid var(--border);
+}
+.settings-directory summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 12px;
+}
+.settings-directory details[open] {
+  padding-bottom: 12px;
+}
+.settings-directory .settings-section {
+  border: 0;
+  padding: 0 0 12px;
+}
+.settings-directory .settings-note {
+  margin-top: 8px;
+}
 .settings-theme-control {
   display: flex;
   gap: 8px;
