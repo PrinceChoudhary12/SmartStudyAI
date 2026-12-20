@@ -443,6 +443,23 @@ export function AcademicCalendarPage({ exams = false }: { exams?: boolean }) {
               .join(' · ')}
           </p>
           {selected.notes && <p className="academic-notes">{selected.notes}</p>}
+          {selected.reminders.length > 0 && (
+            <div aria-label="Event reminders">
+              <h4>Reminders</h4>
+              <ul>
+                {selected.reminders.map((reminder) => (
+                  <li key={reminder.id}>
+                    {formattedWhen(reminder.scheduledAt, zone)} ·{' '}
+                    {reminder.state === 'delivered'
+                      ? 'In notification history'
+                      : reminder.state === 'expired'
+                        ? 'Expired'
+                        : 'Scheduled'}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {selected.topics.length > 0 && (
             <p>
               {selected.topics.filter((item) => item.done).length} of {selected.topics.length}{' '}

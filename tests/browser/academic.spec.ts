@@ -94,7 +94,9 @@ test('calendar and exam screens save extra reminders and show events on a mobile
     await page.getByLabel('Quiet hours start').fill('22:00');
     await page.getByLabel('Quiet hours end').fill('07:00');
     await page.getByRole('button', { name: 'Save notification preferences' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Preferences saved.' })).toBeVisible();
+    await expect(page.getByLabel('Action feedback').getByRole('status')).toHaveText(
+      'Notification preferences saved.',
+    );
     await page.reload();
     await expect(page.getByLabel('Time zone', { exact: true })).toHaveValue('Asia/Kolkata');
     await page.goto(`${preview}/notifications`);

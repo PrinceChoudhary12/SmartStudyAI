@@ -299,7 +299,6 @@ export function NotificationSettingsPage() {
             };
             run(async () => {
               setPrefs(await academicRequest<Preferences>('/academic/preferences', 'PUT', values));
-              setMessage('Preferences saved.');
               feedback('success', 'Notification preferences saved.');
             });
           }}
@@ -496,7 +495,6 @@ export function NotificationSettingsPage() {
                     await subscription?.unsubscribe().catch(() => undefined);
                   }
                   await refresh();
-                  setMessage('Device disconnected.');
                   feedback('success', 'Device disconnected.');
                 })
               }
