@@ -2425,6 +2425,52 @@ describe('Academic reminders and scheduling', () => {
       ],
     };
   }
+  it('validates default browser zones and rejects past reminder rules atomically', async () => {
+    const owner = await academicOwner();
+    try {
+      const prefs = await request(app)
+        .get('/api/academic/preferences?timeZone=Asia%2FKolkata')
+        .set('Cookie', owner.cookie);
+      expect(prefs.body.data.timeZone).toBe('Asia/Kolkata');
+      const past = await request(app)
+        .post('/api/academic/events')
+        .set('Cookie', owner.cookie)
+        .send({ ...eventBody(), reminders: [{ mode: 'custom', at: hours(-1).toISOString() }] });
+      expect(past.status).toBe(400);
+      expect(await prisma.academicEvent.count({ where: { userId: owner.id } })).toBe(0);
+      const body = eventBody();
+      const saved = await request(app)
+        .post('/api/academic/events')
+        .set('Cookie', owner.cookie)
+        .send({ ...body, reminders: [{ mode: 'minutes', minutes: 0 }] });
+      expect(saved.status).toBe(201);
+      expect(saved.body.data.reminders[0].scheduledAt).toBe(body.startsAt);
+    } finally {
+      await prisma.user.deleteMany({ where: { id: owner.id } });
+    }
+  });
+
+  it('uses one timer record when the same start request is retried', async () => {
+    const owner = await academicOwner();
+    try {
+      const clientSessionId = randomUUID();
+      const body = {
+        clientSessionId,
+        sessionType: 'focus',
+        durationSeconds: 1500,
+        completed: false,
+      };
+      const start = () =>
+        request(app).post('/api/study-sessions').set('Cookie', owner.cookie).send(body);
+      const [one, two] = await Promise.all([start(), start()]);
+      expect([one.status, two.status]).toEqual([201, 201]);
+      expect(one.body.data.id).toBe(two.body.data.id);
+      expect(await prisma.studySession.count({ where: { userId: owner.id } })).toBe(1);
+    } finally {
+      await prisma.user.deleteMany({ where: { id: owner.id } });
+    }
+  });
+
   it('persists multiple reminders, isolates event access, reschedules and cancels old jobs', async () => {
     const owner = await academicOwner();
     const other = await academicOwner();
