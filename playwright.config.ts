@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 const web = 'http://127.0.0.1:55469';
 const api = 'http://127.0.0.1:55468';
+const previewPort = process.env.PWA_PREVIEW_PORT ?? '55470';
 
 if (!process.env.DATABASE_URL || !new URL(process.env.DATABASE_URL).pathname.endsWith('_test')) {
   throw new Error('Browser tests require DATABASE_URL for a dedicated database ending in _test.');
@@ -19,7 +20,8 @@ export default defineConfig({
   webServer: [
     {
       command: 'node scripts/pwa-preview.mjs',
-      url: 'http://127.0.0.1:55470/api/ready',
+      url: `http://127.0.0.1:${previewPort}/api/ready`,
+      env: { PWA_PREVIEW_PORT: previewPort },
     },
     {
       command: `node --input-type=module -e 'import { app } from "./apps/api/dist/app.js"; app.listen(55468, "127.0.0.1");'`,

@@ -1,3 +1,4 @@
+import { feedback } from '../lib/feedback';
 import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 
@@ -60,6 +61,7 @@ export function SubjectsPage() {
       if (!response.ok || !payload.success || !payload.data)
         throw new Error(payload.message ?? 'Subject could not be created.');
       setSubjects((current) => [payload.data!, ...current]);
+      feedback('success', 'Subject added.');
       setSubjectName('');
       setDescription('');
     } catch (requestError) {
@@ -120,6 +122,7 @@ export function SubjectsPage() {
         [subjectId]: [...(current[subjectId] ?? []), payload.data!],
       }));
       setChapterTitle('');
+      feedback('success', 'Chapter added.');
     } catch (requestError) {
       setError(
         requestError instanceof Error ? requestError.message : 'Chapter could not be created.',
@@ -130,16 +133,22 @@ export function SubjectsPage() {
   };
 
   const deleteSubject = async (subject: Subject) => {
-    if (!window.confirm(`Delete ${subject.name} and its chapters?`)) return;
-    const response = await fetch(`${API_BASE_URL}/subjects/${subject.id}`, {
-      method: 'DELETE',
-      credentials: 'include',
-    });
-    if (!response.ok) {
-      setError('Subject could not be deleted.');
-      return;
+    if (busy || !window.confirm(`Delete ${subject.name} and its chapters?`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/subjects/${subject.id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (!response.ok) throw new Error();
+      setSubjects((current) => current.filter((item) => item.id !== subject.id));
+      feedback('success', 'Subject deleted.');
+    } catch {
+      setError('Subject could not be deleted. Try again.');
+    } finally {
+      setBusy(false);
     }
-    setSubjects((current) => current.filter((item) => item.id !== subject.id));
   };
 
   return (
@@ -221,6 +230,7 @@ export function SubjectsPage() {
                   <button
                     type="button"
                     className="text-action text-danger"
+                    disabled={busy}
                     onClick={() => void deleteSubject(subject)}
                   >
                     Delete

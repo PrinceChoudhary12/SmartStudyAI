@@ -17,8 +17,10 @@ function serviceWorker(): Plugin {
         'pwa/offline.js',
         'pwa/icon-192.png',
         'pwa/icon-512.png',
+        'pwa/maskable-192.png',
         'pwa/maskable-512.png',
         'pwa/apple-touch.png',
+        'brand/studora-mark.svg',
       ];
       const worker = readFileSync(new URL('./service-worker.js', import.meta.url), 'utf8');
       const hash = createHash('sha256').update(worker).update(JSON.stringify(assets));

@@ -1,18 +1,20 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   academicKinds,
   academicLabels,
+  examKinds,
   localInput,
   localToUtc,
   reminderTime,
 } from '@smartstudy-ai/shared';
 import type { AcademicKind, ReminderRule } from '@smartstudy-ai/shared';
 import { academicRequest, errorMessage, formattedWhen } from '../lib/academic';
+import { feedback } from '../lib/feedback';
 import type { AcademicEvent, Preferences, SubjectOption } from '../lib/academic';
 
 const dayOptions = [30, 15, 7, 3, 2, 1, 0];
-const minuteOptions = [180, 60, 30, 15];
+const minuteOptions = [0, 5, 10, 15, 30, 60, 180];
 const statuses = {
   planned: 'Planned',
   preparing: 'Preparing',
@@ -37,22 +39,48 @@ export function AcademicEventForm({
   onSaved: (event: AcademicEvent) => void;
   onClose: () => void;
 }) {
+  const nextSlot = localInput(
+    new Date(Math.ceil((Date.now() + 15 * 60_000) / (15 * 60_000)) * 15 * 60_000).toISOString(),
+    prefs.timeZone,
+  );
+  const today = localInput(new Date().toISOString(), prefs.timeZone).slice(0, 10);
+  const initialStart = event
+    ? localInput(event.startsAt, prefs.timeZone)
+    : day === today
+      ? nextSlot
+      : `${day}T09:00`;
   const [rules, setRules] = useState<ReminderRule[]>(() =>
     event
-      ? event.reminders.filter((row) => row.rule && row.state !== 'expired').map((row) => row.rule!)
-      : prefs.defaultDays.map((days) => ({ mode: 'days', days, time: prefs.preferredTime })),
+      ? event.reminders
+          .filter((row) => row.rule && ['pending', 'claimed'].includes(row.state))
+          .map((row) => row.rule!)
+      : prefs.defaultDays
+          .map((days): ReminderRule => ({ mode: 'days', days, time: prefs.preferredTime }))
+          .filter((rule) => {
+            const start = localToUtc(initialStart, prefs.timeZone, false);
+            const scheduled = Date.parse(reminderTime(rule, start, prefs.timeZone));
+            return scheduled > Date.now() && scheduled <= Date.parse(start);
+          }),
   );
   const [topics, setTopics] = useState(event?.topics ?? []);
   const [topic, setTopic] = useState('');
-  const [ruleChoice, setRuleChoice] = useState('d1');
+  const [ruleChoice, setRuleChoice] = useState('m30');
   const [reminderClock, setReminderClock] = useState(prefs.preferredTime);
   const [custom, setCustom] = useState('');
-  const [starts, setStarts] = useState(
-    event ? localInput(event.startsAt, prefs.timeZone) : `${day}T09:00`,
-  );
+  const [starts, setStarts] = useState(initialStart);
   const [category, setCategory] = useState(event?.kind ?? kind);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const isExam = examKinds.some((item) => item === category);
+
+  function checkReminder(entry: ReminderRule, start: string) {
+    const scheduled = Date.parse(reminderTime(entry, start, prefs.timeZone));
+    if (scheduled <= Date.now())
+      throw new Error('That reminder is in the past. Pick a future time.');
+    if (scheduled > Date.parse(start)) throw new Error('Choose a reminder at or before the event.');
+    return scheduled;
+  }
 
   function addRule() {
     try {
@@ -62,20 +90,30 @@ export function AcademicEventForm({
           : ruleChoice[0] === 'd'
             ? { mode: 'days', days: Number(ruleChoice.slice(1)), time: reminderClock }
             : { mode: 'minutes', minutes: Number(ruleChoice.slice(1)) };
-      if (rules.some((item) => JSON.stringify(item) === JSON.stringify(entry))) {
+      const start = localToUtc(starts, prefs.timeZone);
+      const scheduled = checkReminder(entry, start);
+      if (
+        rules.some((item) => Date.parse(reminderTime(item, start, prefs.timeZone)) === scheduled)
+      ) {
         setError('That reminder is already selected.');
         return;
       }
       if (rules.length >= 12) return;
       setRules([...rules, entry]);
       setError('');
-    } catch {
-      setError('Choose a valid reminder date and time.');
+    } catch (failure) {
+      setError(
+        failure instanceof RangeError
+          ? 'Choose a valid reminder date and time.'
+          : errorMessage(failure),
+      );
     }
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError('');
     const data = new FormData(e.currentTarget);
@@ -83,6 +121,7 @@ export function AcademicEventForm({
     const optional = (name: string) => value(name) || null;
     try {
       const startsAt = localToUtc(starts, prefs.timeZone);
+      if (value('status') !== 'completed') rules.forEach((rule) => checkReminder(rule, startsAt));
       const saved = await academicRequest<AcademicEvent>(
         event ? `/academic/events/${event.id}` : '/academic/events',
         event ? 'PUT' : 'POST',
@@ -91,18 +130,19 @@ export function AcademicEventForm({
           title: value('title'),
           kind: category,
           subjectId: optional('subjectId'),
-          examType: optional('examType'),
+          examType: isExam ? optional('examType') : null,
           startsAt,
           endsAt: value('ends') ? localToUtc(value('ends'), prefs.timeZone) : null,
           location: optional('location'),
           notes: optional('notes'),
-          topics,
-          status: value('status'),
+          topics: isExam ? topics : [],
+          status: value('status') || event?.status || 'planned',
           priority: value('priority'),
           reminders: rules,
           timeZone: prefs.timeZone,
         },
       );
+      feedback('success', event ? 'Event updated.' : isExam ? 'Exam scheduled.' : 'Event saved.');
       onSaved(saved);
     } catch (failure) {
       setError(
@@ -111,6 +151,7 @@ export function AcademicEventForm({
           : errorMessage(failure),
       );
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -137,26 +178,6 @@ export function AcademicEventForm({
           </select>
         </label>
         <label>
-          Subject
-          <select name="subjectId" defaultValue={event?.subjectId ?? ''}>
-            <option value="">No subject</option>
-            {subjects.map((subject) => (
-              <option key={subject.id} value={subject.id}>
-                {subject.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Exam type
-          <input
-            name="examType"
-            defaultValue={event?.examType ?? ''}
-            maxLength={60}
-            placeholder="e.g. Midterm"
-          />
-        </label>
-        <label>
           Start date and time
           <input
             type="datetime-local"
@@ -165,88 +186,10 @@ export function AcademicEventForm({
             required
           />
         </label>
-        <label>
-          End date and time
-          <input
-            type="datetime-local"
-            name="ends"
-            defaultValue={event?.endsAt ? localInput(event.endsAt, prefs.timeZone) : ''}
-          />
-        </label>
-        <label>
-          Location
-          <input name="location" defaultValue={event?.location ?? ''} maxLength={150} />
-        </label>
-        <label>
-          Priority
-          <select name="priority" defaultValue={event?.priority ?? 'normal'}>
-            <option value="low">Low</option>
-            <option value="normal">Normal</option>
-            <option value="high">High</option>
-          </select>
-        </label>
-        <label>
-          Preparation status
-          <select name="status" defaultValue={event?.status ?? 'planned'}>
-            {Object.entries(statuses).map(([key, text]) => (
-              <option key={key} value={key}>
-                {text}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
-      <label>
-        Preparation notes
-        <textarea name="notes" defaultValue={event?.notes ?? ''} rows={3} maxLength={2000} />
-      </label>
-      <fieldset>
-        <legend>Syllabus topics</legend>
-        {topics.map((item, index) => (
-          <div className="academic-action-row" key={index}>
-            <label>
-              <input
-                type="checkbox"
-                checked={item.done}
-                onChange={(e) =>
-                  setTopics(
-                    topics.map((entry, i) =>
-                      i === index ? { ...entry, done: e.target.checked } : entry,
-                    ),
-                  )
-                }
-              />{' '}
-              {item.title}
-            </label>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              aria-label={`Remove topic ${item.title}`}
-              onClick={() => setTopics(topics.filter((_, i) => i !== index))}
-            >
-              Remove
-            </button>
-          </div>
-        ))}
-        <label>
-          New topic
-          <input value={topic} maxLength={140} onChange={(e) => setTopic(e.target.value)} />
-        </label>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={!topic.trim() || topics.length >= 40}
-          onClick={() => {
-            setTopics([...topics, { title: topic.trim(), done: false }]);
-            setTopic('');
-          }}
-        >
-          Add topic
-        </button>
-      </fieldset>
       <fieldset>
         <legend>Reminders</legend>
-        <p>Only future reminder times are scheduled.</p>
+        <p>Choose a time. Delivery checks run every 15 minutes and may be delayed.</p>
         {rules.map((entry, index) => {
           let description: string;
           try {
@@ -275,19 +218,23 @@ export function AcademicEventForm({
           <label>
             Reminder preset
             <select value={ruleChoice} onChange={(e) => setRuleChoice(e.target.value)}>
-              {dayOptions.map((days) => (
-                <option key={days} value={`d${days}`}>
-                  {days ? `${days} day${days === 1 ? '' : 's'} before` : 'On the event day'}
-                </option>
-              ))}
               {minuteOptions.map((minutes) => (
                 <option key={minutes} value={`m${minutes}`}>
-                  {minutes >= 60
-                    ? `${minutes / 60} hour${minutes === 60 ? '' : 's'} before`
-                    : `${minutes} minutes before`}
+                  {minutes === 0
+                    ? 'At event time'
+                    : minutes >= 60
+                      ? `${minutes / 60} hour${minutes === 60 ? '' : 's'} before`
+                      : `${minutes} minutes before`}
                 </option>
               ))}
               <option value="custom">Custom date and time</option>
+              <optgroup label="Academic day-based reminders">
+                {dayOptions.map((days) => (
+                  <option key={days} value={`d${days}`}>
+                    {days ? `${days} day${days === 1 ? '' : 's'} before` : 'On the event day'}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </label>
           {ruleChoice.startsWith('d') && (
@@ -324,10 +271,119 @@ export function AcademicEventForm({
           Add reminder
         </button>
       </fieldset>
+      <details className="academic-disclosure">
+        <summary>Optional event details</summary>
+        <div className="academic-fields">
+          <label>
+            Subject
+            <select name="subjectId" defaultValue={event?.subjectId ?? ''}>
+              <option value="">No subject</option>
+              {subjects.map((subject) => (
+                <option key={subject.id} value={subject.id}>
+                  {subject.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {isExam && (
+            <label>
+              Exam type
+              <input
+                name="examType"
+                defaultValue={event?.examType ?? ''}
+                maxLength={60}
+                placeholder="e.g. Midterm"
+              />
+            </label>
+          )}
+          <label>
+            End date and time
+            <input
+              type="datetime-local"
+              name="ends"
+              defaultValue={event?.endsAt ? localInput(event.endsAt, prefs.timeZone) : ''}
+            />
+          </label>
+          <label>
+            Location
+            <input name="location" defaultValue={event?.location ?? ''} maxLength={150} />
+          </label>
+          <label>
+            Priority
+            <select name="priority" defaultValue={event?.priority ?? 'normal'}>
+              <option value="low">Low</option>
+              <option value="normal">Normal</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+          {isExam && (
+            <label>
+              Preparation status
+              <select name="status" defaultValue={event?.status ?? 'planned'}>
+                {Object.entries(statuses).map(([key, text]) => (
+                  <option key={key} value={key}>
+                    {text}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        <label>
+          Preparation notes
+          <textarea name="notes" defaultValue={event?.notes ?? ''} rows={3} maxLength={2000} />
+        </label>
+        {isExam && (
+          <fieldset>
+            <legend>Syllabus topics</legend>
+            {topics.map((item, index) => (
+              <div className="academic-action-row" key={index}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={item.done}
+                    onChange={(e) =>
+                      setTopics(
+                        topics.map((entry, i) =>
+                          i === index ? { ...entry, done: e.target.checked } : entry,
+                        ),
+                      )
+                    }
+                  />{' '}
+                  {item.title}
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  aria-label={`Remove topic ${item.title}`}
+                  onClick={() => setTopics(topics.filter((_, i) => i !== index))}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+            <label>
+              New topic
+              <input value={topic} maxLength={140} onChange={(e) => setTopic(e.target.value)} />
+            </label>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={!topic.trim() || topics.length >= 40}
+              onClick={() => {
+                setTopics([...topics, { title: topic.trim(), done: false }]);
+                setTopic('');
+              }}
+            >
+              Add topic
+            </button>
+          </fieldset>
+        )}
+      </details>
       {error && <p role="alert">{error}</p>}
       <div className="academic-actions">
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          Save event
+          {busy ? 'Saving event…' : 'Save event'}
         </button>
         <button type="button" className="btn btn-secondary" onClick={onClose}>
           Cancel

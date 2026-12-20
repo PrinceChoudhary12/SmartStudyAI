@@ -1,3 +1,4 @@
+import { feedback } from '../lib/feedback';
 import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -32,6 +33,7 @@ export function PlannerPage() {
   const [dueAt, setDueAt] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [pendingTask, setPendingTask] = useState<string>();
   const [error, setError] = useState('');
 
   const load = async () => {
@@ -94,6 +96,7 @@ export function PlannerPage() {
       if (!response.ok || !payload.success || !payload.data)
         throw new Error(payload.message ?? 'Task could not be saved.');
       setTasks((current) => [payload.data!, ...current]);
+      feedback('success', 'Task created.');
       setTitle('');
       setDescription('');
       setSubjectId('');
@@ -105,31 +108,49 @@ export function PlannerPage() {
     }
   };
 
-  const toggleComplete = async (task: Task) => {
-    const response = await fetch(`${API_BASE_URL}/planner/tasks/${task.id}`, {
-      method: 'PATCH',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ completed: !task.completedAt }),
-    });
-    const payload = (await response.json()) as { success?: boolean; data?: Task; message?: string };
-    if (!response.ok || !payload.success || !payload.data) {
-      setError(payload.message ?? 'Task update failed.');
-      return;
+  const changeTask = async (task: Task, remove = false) => {
+    if (pendingTask) return;
+    setPendingTask(task.id);
+    setError('');
+    const failureMessage = remove ? 'Task could not be deleted.' : 'Task could not be updated.';
+    try {
+      const response = await fetch(`${API_BASE_URL}/planner/tasks/${task.id}`, {
+        method: remove ? 'DELETE' : 'PATCH',
+        credentials: 'include',
+        ...(remove
+          ? {}
+          : {
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ completed: !task.completedAt }),
+            }),
+      });
+      if (remove) {
+        if (!response.ok) throw new Error(failureMessage);
+        setTasks((current) => current.filter((item) => item.id !== task.id));
+        feedback('success', 'Task deleted.');
+        return;
+      }
+      const payload = (await response.json()) as {
+        success?: boolean;
+        data?: Task;
+        message?: string;
+      };
+      const saved = payload.data;
+      if (!response.ok || !payload.success || !saved)
+        throw new Error(payload.message ?? failureMessage);
+      setTasks((current) => current.map((item) => (item.id === task.id ? saved : item)));
+      feedback('success', saved.completedAt ? 'Task completed.' : 'Task reopened.');
+    } catch (error) {
+      const message =
+        error instanceof TypeError || error instanceof SyntaxError
+          ? failureMessage + ' Try again.'
+          : error instanceof Error
+            ? error.message
+            : failureMessage;
+      setError(message);
+    } finally {
+      setPendingTask(undefined);
     }
-    setTasks((current) => current.map((item) => (item.id === task.id ? payload.data! : item)));
-  };
-
-  const deleteTask = async (taskId: string) => {
-    const response = await fetch(`${API_BASE_URL}/planner/tasks/${taskId}`, {
-      method: 'DELETE',
-      credentials: 'include',
-    });
-    if (!response.ok) {
-      setError('Task could not be deleted.');
-      return;
-    }
-    setTasks((current) => current.filter((task) => task.id !== taskId));
   };
 
   return (
@@ -246,7 +267,9 @@ export function PlannerPage() {
                     task.completedAt ? `Mark ${task.title} open` : `Complete ${task.title}`
                   }
                   aria-pressed={Boolean(task.completedAt)}
-                  onClick={() => void toggleComplete(task)}
+                  disabled={Boolean(pendingTask)}
+                  aria-busy={pendingTask === task.id}
+                  onClick={() => void changeTask(task)}
                 >
                   {task.completedAt ? '✓' : ''}
                 </button>
@@ -263,7 +286,8 @@ export function PlannerPage() {
                 <button
                   type="button"
                   className="text-action text-danger"
-                  onClick={() => void deleteTask(task.id)}
+                  disabled={Boolean(pendingTask)}
+                  onClick={() => void changeTask(task, true)}
                 >
                   Delete
                 </button>

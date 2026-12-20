@@ -418,7 +418,12 @@ studyRouter.get('/study-sessions', async (req, res) => {
 });
 
 studyRouter.post('/study-sessions', async (req, res) => {
-  const parseResult = studySessionSchema.safeParse(req.body);
+  const parseResult = studySessionSchema
+    .extend({
+      clientSessionId: z.uuid().optional(),
+    })
+    .refine((input) => !input.clientSessionId || !input.completed)
+    .safeParse(req.body);
 
   if (!parseResult.success) {
     return res.status(400).json({
@@ -428,7 +433,7 @@ studyRouter.post('/study-sessions', async (req, res) => {
     });
   }
 
-  const { subjectId, chapterId, startedAt, endedAt, ...rest } = parseResult.data;
+  const { subjectId, chapterId, startedAt, endedAt, clientSessionId, ...rest } = parseResult.data;
 
   if (subjectId) {
     const subject = await ensureUserOwnsSubject(req.user!.id, subjectId);
@@ -444,17 +449,25 @@ studyRouter.post('/study-sessions', async (req, res) => {
     }
   }
 
-  const session = await prisma.studySession.create({
-    data: {
-      userId: req.user!.id,
-      subjectId: subjectId ?? null,
-      chapterId: chapterId ?? null,
-      startedAt: startedAt ? new Date(startedAt) : new Date(),
-      rewardStartedAt: rest.sessionType === 'focus' && !rest.completed ? new Date() : null,
-      endedAt: endedAt ? new Date(endedAt) : null,
-      ...rest,
-    },
-  });
+  const userId = req.user!.id;
+  const data = {
+    userId,
+    subjectId: subjectId ?? null,
+    chapterId: chapterId ?? null,
+    startedAt: startedAt ? new Date(startedAt) : new Date(),
+    rewardStartedAt: rest.sessionType === 'focus' && !rest.completed ? new Date() : null,
+    endedAt: endedAt ? new Date(endedAt) : null,
+    ...rest,
+  };
+  const session = clientSessionId
+    ? await prisma.$transaction(async (tx) => {
+        await lockProgress(tx, userId);
+        const existing = await tx.studySession.findFirst({
+          where: { id: clientSessionId, userId },
+        });
+        return existing ?? tx.studySession.create({ data: { ...data, id: clientSessionId } });
+      }, progressTransactionOptions)
+    : await prisma.studySession.create({ data });
 
   return res.status(201).json({ success: true, data: session, message: 'Study session created.' });
 });

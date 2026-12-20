@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
+import { feedback } from '../lib/feedback';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 type QuestionType = 'single_choice' | 'true_false';
@@ -27,6 +28,7 @@ type QuizDetail = {
   description: string | null;
   subjectId: string | null;
   questions: QuizQuestion[];
+  updatedAt: string;
 };
 type Subject = { id: string; name: string };
 type AttemptResult = {
@@ -84,6 +86,7 @@ export function QuizzesPage() {
 
   const createQuiz = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving) return;
     setSaving(true);
     setError('');
     const options = optionsText
@@ -119,7 +122,9 @@ export function QuizzesPage() {
       setQuestionText('');
       setOptionsText('');
       setCorrectAnswer('');
-      await load();
+      const saved = { ...payload.data, questionCount: payload.data.questions.length };
+      setQuizzes((current) => [saved, ...current]);
+      feedback('success', 'Quiz created.');
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Quiz could not be created.');
     } finally {
@@ -148,7 +153,7 @@ export function QuizzesPage() {
 
   const submitAttempt = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!activeQuiz) return;
+    if (!activeQuiz || saving) return;
     setSaving(true);
     setError('');
     try {
@@ -168,6 +173,7 @@ export function QuizzesPage() {
       if (!response.ok || !payload.success || !payload.data)
         throw new Error(payload.message ?? 'Quiz could not be submitted.');
       setResult(payload.data);
+      feedback('success', 'Quiz attempt saved.');
     } catch (requestError) {
       setError(
         requestError instanceof Error ? requestError.message : 'Quiz could not be submitted.',
@@ -178,16 +184,22 @@ export function QuizzesPage() {
   };
 
   const deleteQuiz = async (quiz: QuizSummary) => {
-    if (!window.confirm(`Delete “${quiz.title}” and its questions?`)) return;
-    const response = await fetch(`${API_BASE_URL}/quizzes/${quiz.id}`, {
-      method: 'DELETE',
-      credentials: 'include',
-    });
-    if (!response.ok) {
-      setError('Quiz could not be deleted.');
-      return;
+    if (saving || !window.confirm(`Delete “${quiz.title}”?`)) return;
+    setSaving(true);
+    setError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/quizzes/${quiz.id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (!response.ok) throw new Error();
+      setQuizzes((current) => current.filter((item) => item.id !== quiz.id));
+      feedback('success', 'Quiz deleted.');
+    } catch {
+      setError('Quiz could not be deleted. Try again.');
+    } finally {
+      setSaving(false);
     }
-    setQuizzes((current) => current.filter((item) => item.id !== quiz.id));
   };
 
   if (activeQuiz) {
@@ -468,6 +480,7 @@ export function QuizzesPage() {
                 <button
                   type="button"
                   className="text-action text-danger"
+                  disabled={saving}
                   onClick={() => void deleteQuiz(quiz)}
                 >
                   Delete

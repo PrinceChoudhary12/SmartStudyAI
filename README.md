@@ -1,10 +1,11 @@
-# SmartStudy AI
+# Studora (SmartStudyAI)
 
-SmartStudy AI is a full-stack learning platform for student organization, study tracking, quiz and flashcard review, and an owner-only hosted study assistant.
+**Studora** — _Study smarter. Achieve more._  
+A personal academic productivity workspace for organizing subjects, planning exams and revision, tracking focus sessions, and practicing with quizzes, flashcards, and Brain Gym. (The GitHub repository `SmartStudyAI`, pilot URL, and internal/database identifiers are preserved for compatibility; `Studora` is approved for the current project and pilot without claiming exclusive trademark rights.)
 
 ## Current status
 
-The [limited SmartStudy pilot](https://smartstudy-ai-pilot.onrender.com) runs on Render Free and Neon Free. Its study tools are available online. Hosted AI is restricted to one approved adult owner account for private development and testing, with separate per-session processing consent. Community is disabled. The live product release is V10.0.0. The [V10.1.0 candidate](VERSION) adds [desktop and mobile installation](docs/pwa.md), a public offline screen, and an [academic calendar with exams, revision planning, and reminders](docs/academic-reminders.md). See the [V10 release notes](docs/v10-release-notes.md) and [release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases).
+The [limited pilot](https://smartstudy-ai-pilot.onrender.com) runs on Render Free and Neon Free (`v10.1.0` candidate `3b124c3` live; `v10.1.0` tag held for physical-device push sign-off). [V11.0.0 candidate](VERSION) on `feature/premium-product-transformation` (PR #13) introduces the Studora brand identity, Folio Crest icon suite, unified design system, and mobile bottom navigation. Hosted AI is restricted to one approved adult owner account for private development and testing, with separate per-session processing consent, and community is disabled. See [V10 release notes](docs/v10-release-notes.md), [V11 release notes](docs/v11-release-notes.md), [CHANGELOG](CHANGELOG.md), and [release history](https://github.com/PrinceChoudhary12/SmartStudyAI/releases).
 
 ### Verified completion
 

@@ -62,7 +62,13 @@ async function claim(now: Date, max: number) {
   return { token, jobs };
 }
 
-async function runJob(id: string, token: string, now: Date, send: Sender) {
+async function runJob(
+  id: string,
+  token: string,
+  now: Date,
+  send: Sender,
+  countPush: (outcome: string) => void,
+) {
   const where = { id, claimToken: token, state: 'claimed' as const };
   const job = await prisma.academicReminder.findFirst({
     where,
@@ -115,6 +121,7 @@ async function runJob(id: string, token: string, now: Date, send: Sender) {
       take: 5,
       select: { id: true, sessionVersion: true },
     });
+    if (!devices.length) countPush('pushNoDevices');
     const terminal = await prisma.pushDelivery.findMany({
       where: { reminderId: id, outcome: { in: ['accepted', 'rejected'] } },
       select: { deviceId: true },
@@ -140,7 +147,10 @@ async function runJob(id: string, token: string, now: Date, send: Sender) {
               },
             },
           });
-          if (!device) return;
+          if (!device) {
+            countPush('pushIneligible');
+            return;
+          }
           // A coupled insert records the attempt only while its job and device still exist.
           const attemptId = randomUUID();
           const inserted = await prisma.$executeRaw`
@@ -150,7 +160,11 @@ async function runJob(id: string, token: string, now: Date, send: Sender) {
         JOIN "PushDevice" device ON device.id = ${device.id} AND device."userId" = reminder."userId"
         WHERE reminder.id = ${id} AND reminder."claimToken" = ${token}
         ON CONFLICT ("reminderId", "deviceId", attempt) DO NOTHING`;
-          if (!inserted) return;
+          if (!inserted) {
+            countPush('pushAttemptSkipped');
+            return;
+          }
+          countPush('pushAttempted');
           let outcome: Awaited<ReturnType<Sender>>;
           try {
             outcome = await send(
@@ -161,6 +175,13 @@ async function runJob(id: string, token: string, now: Date, send: Sender) {
           } catch {
             outcome = 'temporary';
           }
+          const outcomeCounts = {
+            accepted: 'pushAccepted',
+            rejected: 'pushRejected',
+            temporary: 'pushTemporaryFailure',
+            gone: 'pushSubscriptionGone',
+          } as const;
+          countPush(outcomeCounts[outcome]);
           if (outcome === 'temporary') retry = true;
           if (outcome === 'gone')
             await prisma.pushDevice.deleteMany({ where: { id: device.id, userId: job.userId } });
@@ -168,6 +189,8 @@ async function runJob(id: string, token: string, now: Date, send: Sender) {
             await prisma.pushDelivery.updateMany({ where: { id: attemptId }, data: { outcome } });
         }),
     );
+  } else {
+    countPush('pushDisabled');
   }
 
   const next = new Date(+now + job.attempts * 5 * 60_000);
@@ -203,10 +226,15 @@ export async function dispatchAcademicReminders(now = new Date(), send: Sender =
     claimed: jobs.length,
     expired: resolution.count,
     failed: 0,
+    pushAttempted: 0,
+    pushAccepted: 0,
+  };
+  const countPush = (outcome: string) => {
+    counts[outcome] = (counts[outcome] ?? 0) + 1;
   };
   for (let offset = 0; offset < jobs.length; offset += 4) {
     const batch = await Promise.allSettled(
-      jobs.slice(offset, offset + 4).map(({ id }) => runJob(id, token, now, send)),
+      jobs.slice(offset, offset + 4).map(({ id }) => runJob(id, token, now, send, countPush)),
     );
     for (const result of batch) {
       const outcome = result.status === 'fulfilled' ? result.value : 'failed';

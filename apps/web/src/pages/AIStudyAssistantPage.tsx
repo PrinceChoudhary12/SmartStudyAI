@@ -1180,7 +1180,7 @@ export function AIStudyAssistantPage() {
                 <input name="adult" type="checkbox" required /> I confirm that I am 18 or older.
               </label>
               <label>
-                Confirm your SmartStudy password
+                Confirm your Studora password
                 <input name="password" type="password" autoComplete="current-password" required />
               </label>
               <button className="btn" type="submit" disabled={confirmingAdult}>

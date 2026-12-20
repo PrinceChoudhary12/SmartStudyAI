@@ -1,21 +1,29 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
-import { dayMs, utcDay } from './progressPolicy.js';
+import { dayInZone, localToUtc, shiftDay } from '@smartstudy-ai/shared';
 
 export type Range = 'today' | '7d' | '30d' | '90d' | 'all';
 
-export function analyticsWindow(range: Range, now: Date) {
-  const end = new Date(utcDay(now).getTime() + dayMs);
+export function analyticsWindow(range: Range, now: Date, zone = 'UTC') {
+  const nextDay = shiftDay(dayInZone(now.toISOString(), zone), 1);
+  const midnight = (day: string) => new Date(localToUtc(day + 'T00:00', zone, false));
   const days = { today: 1, '7d': 7, '30d': 30, '90d': 90 } as const;
   return {
-    end,
-    start: range === 'all' ? null : new Date(end.getTime() - days[range] * dayMs),
+    end: midnight(nextDay),
+    start: range === 'all' ? null : midnight(shiftDay(nextDay, -days[range])),
     bucket: range === 'all' ? 'month' : 'day',
   };
 }
 
 export async function learningAnalytics(userId: string, range: Range, subjectId?: string) {
-  const window = analyticsWindow(range, new Date());
+  const preferences = await prisma.notificationPreferences.findUnique({
+    where: { userId },
+    select: { timeZone: true },
+  });
+  const zone = preferences?.timeZone ?? 'UTC';
+  const window = analyticsWindow(range, new Date(), zone);
+  // Prisma stores these timestamps without a PostgreSQL time-zone annotation.
+  const localAt = Prisma.sql`(at AT TIME ZONE 'UTC' AT TIME ZONE ${zone})`;
   const start = window.start ? Prisma.sql`AND at >= ${window.start}` : Prisma.empty;
   const subject = subjectId ? Prisma.sql`AND "subjectId" = ${subjectId}` : Prisma.empty;
   // Historical sessions, quizzes and games keep their original records. Flashcard
@@ -33,7 +41,7 @@ export async function learningAnalytics(userId: string, range: Range, subjectId?
         }>
       >`
       WITH activity AS (
-        SELECT 'study' AS kind, "subjectId", "createdAt" AS at, "durationSeconds" AS value
+        SELECT 'study' AS kind, "subjectId", COALESCE("endedAt", "createdAt") AS at, "durationSeconds" AS value
         FROM "StudySession" WHERE "userId" = ${userId} AND completed AND "sessionType" = 'focus'
         UNION ALL
         SELECT 'quiz', q."subjectId", a."createdAt", a.percentage FROM "QuizAttempt" a
@@ -53,7 +61,7 @@ export async function learningAnalytics(userId: string, range: Range, subjectId?
         SUM(value)::float8 AS total, AVG(value)::float8 AS average
       FROM filtered GROUP BY kind
       UNION ALL
-      SELECT 'trend', kind, to_char(date_trunc(${window.bucket}::text, at), 'YYYY-MM-DD'),
+      SELECT 'trend', kind, to_char(date_trunc(${window.bucket}::text, ${localAt}), 'YYYY-MM-DD'),
         COUNT(*)::float8, SUM(value)::float8, AVG(value)::float8
       FROM filtered WHERE kind <> 'game' GROUP BY kind, 3
       UNION ALL
@@ -63,7 +71,7 @@ export async function learningAnalytics(userId: string, range: Range, subjectId?
       SELECT 'best', 'quiz', NULL, COUNT(*)::float8, MAX(value)::float8, NULL
       FROM filtered WHERE kind = 'quiz' HAVING COUNT(*) > 0
       UNION ALL
-      SELECT 'days', 'activity', NULL, COUNT(DISTINCT at::date)::float8, 0, NULL
+      SELECT 'days', 'activity', NULL, COUNT(DISTINCT ${localAt}::date)::float8, 0, NULL
       FROM filtered WHERE kind IN ('study', 'quiz', 'review')
       ORDER BY metric, key, label
     `,
@@ -126,7 +134,7 @@ export async function learningAnalytics(userId: string, range: Range, subjectId?
               reactionMs: number | null;
             }>
           >`
-      SELECT "gameType"::text AS game, difficulty::text, to_char(date_trunc(${window.bucket}::text, at), 'YYYY-MM-DD') AS bucket,
+      SELECT "gameType"::text AS game, difficulty::text, to_char(date_trunc(${window.bucket}::text, ${localAt}), 'YYYY-MM-DD') AS bucket,
         AVG(score)::float8 AS average, AVG("reactionAverageMs")::float8 AS "reactionMs"
       FROM (SELECT "gameType", difficulty, "createdAt" AS at, score, "reactionAverageMs"
         FROM "BrainGymResult" WHERE "userId" = ${userId}) games

@@ -39,7 +39,7 @@ export type {
   ReactionPhase,
 } from './brainGym.js';
 
-export const APP_NAME = 'SmartStudy AI';
+export const APP_NAME = 'Studora';
 export const DEFAULT_ENVIRONMENT = 'development';
 
 export * from './academic.js';

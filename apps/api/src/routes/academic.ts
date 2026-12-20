@@ -11,6 +11,7 @@ import {
 } from '@smartstudy-ai/shared';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { lockProgress } from '../lib/progress.js';
 import { requireCondition } from '../lib/community/policy.js';
 import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 import { academicRoute } from './academicHttp.js';
@@ -49,7 +50,7 @@ const rule = z.discriminatedUnion('mode', [
   z
     .object({ mode: z.literal('days'), days: z.number().int().min(0).max(30), time: clock })
     .strict(),
-  z.object({ mode: z.literal('minutes'), minutes: z.number().int().min(1).max(43_200) }).strict(),
+  z.object({ mode: z.literal('minutes'), minutes: z.number().int().min(0).max(43_200) }).strict(),
   z.object({ mode: z.literal('custom'), at: instant }).strict(),
 ]);
 const payload = z
@@ -128,7 +129,13 @@ function reminderRows(body: z.infer<typeof payload>, userId: string) {
   return body.reminders.flatMap((entry) => {
     const scheduledAt = new Date(reminderTime(entry, body.startsAt, body.timeZone));
     requireCondition(scheduledAt <= startsAt, 400, 'Reminders must occur by the event start.');
-    if (body.status === 'completed' || scheduledAt <= now || seen.has(+scheduledAt)) return [];
+    if (body.status === 'completed') return [];
+    requireCondition(
+      scheduledAt > now,
+      400,
+      'A reminder is in the past. Choose a later time or remove it.',
+    );
+    if (seen.has(+scheduledAt)) return [];
     seen.add(+scheduledAt);
     const expiresAt = new Date(Math.min(+startsAt + 30 * 60_000, +scheduledAt + 24 * 60 * 60_000));
     return [
@@ -296,9 +303,12 @@ const defaults = {
 
 academicRouter.get(
   '/academic/preferences',
-  academicRoute(async (_req, _res, userId) => {
+  academicRoute(async (req, _res, userId) => {
     const row = await prisma.notificationPreferences.findUnique({ where: { userId } });
-    return row ? { ...row, dailyStudy: Boolean(row.nextDailyAt) } : defaults;
+    const browserZone = zone.safeParse(req.query.timeZone);
+    return row
+      ? { ...row, dailyStudy: Boolean(row.nextDailyAt) }
+      : { ...defaults, timeZone: browserZone.success ? browserZone.data : defaults.timeZone };
   }),
 );
 academicRouter.put(
@@ -318,10 +328,13 @@ academicRouter.put(
         ? nextDailyTime(new Date(), values.timeZone, values.preferredTime)
         : null,
     };
-    const row = await prisma.notificationPreferences.upsert({
-      where: { userId },
-      create: { userId, ...valuesToSave },
-      update: valuesToSave,
+    const row = await prisma.$transaction(async (tx) => {
+      await lockProgress(tx, userId);
+      return tx.notificationPreferences.upsert({
+        where: { userId },
+        create: { userId, ...valuesToSave },
+        update: valuesToSave,
+      });
     });
     return { ...row, dailyStudy };
   }),

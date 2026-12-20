@@ -3,7 +3,9 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { goalProgress, lockProgress, readBadges, xpSummary } from '../lib/progress.js';
-import { dayMs, goalLimits, periodStart, utcDay } from '../lib/progressPolicy.js';
+import { shiftDay } from '@smartstudy-ai/shared';
+import { goalLimits } from '../lib/progressPolicy.js';
+import { midnightInZone, progressWindow, progressZone } from '../lib/progressCalendar.js';
 import { learningAnalytics } from '../lib/progressAnalytics.js';
 import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 
@@ -25,32 +27,33 @@ progressRouter.use(
 progressRouter.get('/progress/summary', async (req, res) => {
   const userId = req.user!.id;
   const now = new Date();
+  const zone = await progressZone(prisma, userId);
+  const day = progressWindow('daily', now, zone);
+  const weekWindow = progressWindow('weekly', now, zone);
   const [level, badges, goals, week, recentDays] = await Promise.all([
-    xpSummary(prisma, userId, now),
-    readBadges(prisma, userId, now),
+    xpSummary(prisma, userId, now, zone),
+    readBadges(prisma, userId, now, zone),
     prisma.progressGoal.findMany({
       where: { userId },
       orderBy: [{ period: 'asc' }, { metric: 'asc' }],
     }),
     prisma.progressEvent.groupBy({
       by: ['kind'],
-      where: { userId, day: { gte: periodStart('weekly', now) } },
+      where: { userId, createdAt: { gte: weekWindow.start, lt: weekWindow.end } },
       _count: { _all: true },
     }),
-    prisma.progressEvent.findMany({
-      where: {
-        userId,
-        kind: { in: ['study', 'quiz', 'review'] },
-        day: { gte: new Date(utcDay(now).getTime() - 29 * dayMs) },
-      },
-      distinct: ['day'],
-      select: { day: true },
-      orderBy: { day: 'asc' },
-    }),
+    prisma.$queryRaw<Array<{ day: string }>>`
+      SELECT DISTINCT to_char("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${zone}, 'YYYY-MM-DD') AS day
+      FROM "ProgressEvent"
+      WHERE "userId" = ${userId} AND kind IN ('study', 'quiz', 'review')
+        AND "createdAt" >= ${midnightInZone(shiftDay(day.key, -29), zone)}
+        AND "createdAt" < ${day.end}
+      ORDER BY day
+    `,
   ]);
   const status = await Promise.all(
     goals.map(async (goal) => {
-      const { progress, completion } = await goalProgress(prisma, goal, now);
+      const { progress, completion } = await goalProgress(prisma, goal, now, zone);
       return {
         period: goal.period,
         metric: goal.metric,
@@ -67,8 +70,9 @@ progressRouter.get('/progress/summary', async (req, res) => {
       level,
       ...badges,
       goals: status,
-      recentDays: recentDays.map(({ day }) => day.toISOString().slice(0, 10)),
-      today: utcDay(now).toISOString().slice(0, 10),
+      recentDays: recentDays.map(({ day }) => day),
+      today: day.key,
+      timeZone: zone,
       weeklyActivities: week
         .filter((row) => row.kind !== 'goal')
         .reduce((sum, row) => sum + row._count._all, 0),

@@ -30,7 +30,7 @@ export function InstallApp() {
         <p id={instructionsId} className="pwa-install-instructions">
           {appleMobile
             ? 'In Safari, open Share and choose Add to Home Screen. If asked, enable Open as Web App, then tap Add.'
-            : 'Open the Chrome menu and look for Install SmartStudy AI or Add to Home screen. On desktop Safari, use File → Add to Dock.'}
+            : 'Open the Chrome menu and look for Install Studora or Add to Home screen. On desktop Safari, use File → Add to Dock.'}
         </p>
       )}
     </div>

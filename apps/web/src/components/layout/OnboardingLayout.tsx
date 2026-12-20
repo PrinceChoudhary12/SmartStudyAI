@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
+import { BrandMark } from '../ui/BrandMark';
 import { ThemeToggle } from '../ui/ThemeToggle';
-import { WorkspaceIcon } from '../ui/WorkspaceIcon';
 
 export function OnboardingLayout({
   theme,
@@ -17,10 +17,8 @@ export function OnboardingLayout({
     <div className={`guest-surface onboarding-layout ${theme}`}>
       <header className="public-study-nav onboarding-header">
         <div className="public-study-wordmark">
-          <span className="brand-mark">
-            <WorkspaceIcon name="subjects" />
-          </span>
-          SmartStudy AI
+          <BrandMark size={28} />
+          <span>Studora</span>
         </div>
         <div className="onboarding-header-actions">
           <ThemeToggle theme={theme} onToggle={onToggleTheme} />

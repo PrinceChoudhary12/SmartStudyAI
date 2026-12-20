@@ -204,7 +204,7 @@ test('signed-in routes fit seven widths in both themes', async ({ page }) => {
   await onboard(page);
   await page.setViewportSize({ width: 375, height: 900 });
   await expect(page.getByRole('heading', { name: /Study overview/ })).toBeVisible();
-  const menuToggle = page.locator('[aria-controls="workspace-sidebar"]');
+  const menuToggle = page.locator('header.topbar [aria-controls="workspace-sidebar"]');
   const firstNavigationItem = page
     .getByRole('navigation', { name: 'Main navigation' })
     .getByRole('button')
@@ -291,8 +291,7 @@ test('signed-in routes fit seven widths in both themes', async ({ page }) => {
   }
 });
 
-test('Memory Match, Number Sequence, and Reaction Test save completed games', async ({ page }) => {
-  await onboard(page);
+async function practiceThreeGames(page: Page) {
   await page.goto('/brain-gym');
   const play = (name: string) => gameCard(page, name).getByRole('button', { name: 'Play' }).click();
   const saved = () => expect(page.getByText('Result saved to your history.')).toBeVisible();
@@ -370,6 +369,11 @@ test('Memory Match, Number Sequence, and Reaction Test save completed games', as
   for (const game of ['Memory Match', 'Number Sequence', 'Reaction Test']) {
     await expect(gameCard(page, game).getByText(/Best · Easy/)).toBeVisible();
   }
+}
+
+test('Memory Match, Number Sequence, and Reaction Test save completed games', async ({ page }) => {
+  await onboard(page);
+  await practiceThreeGames(page);
 });
 
 test('goals, earned XP, and private analytics persist across sessions', async ({ page }) => {
@@ -555,7 +559,7 @@ test('the owner eligibility form requires a checkbox and keeps hosted consent se
   await page.goto('/assistant');
   const checkbox = page.getByRole('checkbox', { name: 'I confirm that I am 18 or older.' });
   await expect(checkbox).not.toBeChecked();
-  await page.getByLabel('Confirm your SmartStudy password').fill('synthetic-password');
+  await page.getByLabel('Confirm your Studora password').fill('synthetic-password');
   await page.getByRole('button', { name: 'Confirm eligibility' }).click();
   expect(attested).toBe(false);
   await checkbox.check();
@@ -959,17 +963,17 @@ test('public landing and information pages work with keyboard and mobile viewpor
 }) => {
   await page.setViewportSize({ width: 375, height: 900 });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Make time for better study.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Study smarter. Achieve more.' })).toBeVisible();
   await page.getByRole('link', { name: 'Privacy information' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Privacy information' })).toBeVisible();
   await page.getByRole('link', { name: 'Terms of use' }).press('Enter');
-  await expect(page.getByRole('heading', { name: 'Use of SmartStudy AI' })).toBeVisible();
-  await page.getByRole('link', { name: 'SmartStudy AI', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Use of Studora' })).toBeVisible();
+  await page.getByRole('link', { name: 'Studora', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     .toBe(true);
-  await page.getByRole('link', { name: 'Create a study account' }).click();
+  await page.getByRole('link', { name: 'Create a free account' }).click();
   await expect(page).toHaveURL('/register');
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
@@ -998,5 +1002,258 @@ test('public landing and information pages work with keyboard and mobile viewpor
         )
         .toEqual([]);
     }
+  }
+});
+
+test('student journey saves private academic, study, and practice records across login', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const email = await onboard(page);
+  const quizTitle = 'Student journey quiz';
+  const deckTitle = 'Student journey deck';
+  const api = 'http://127.0.0.1:55468/api';
+  let quizId = '';
+  let deckId = '';
+  const notice = page.getByLabel('Action feedback').getByRole('status');
+
+  try {
+    await page.goto('/notifications/settings');
+    await page.getByLabel('Time zone', { exact: true }).fill('Asia/Kolkata');
+    await page.getByRole('button', { name: 'Save notification preferences' }).click();
+    await expect(notice).toHaveText('Notification preferences saved.');
+
+    await page.goto('/calendar?new=exam');
+    await page.getByLabel('Event name').fill('Student journey exam');
+    await page
+      .getByLabel('Start date and time')
+      .fill(new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 16));
+    await page.getByText('Optional event details', { exact: true }).click();
+    await page.getByLabel('New topic').fill('Triangles');
+    await page.getByRole('button', { name: 'Add topic' }).click();
+    await page.getByLabel('Reminder preset').selectOption('d1');
+    await page.getByRole('button', { name: 'Add reminder' }).click();
+    await page.getByLabel('Reminder preset').selectOption('m60');
+    await page.getByRole('button', { name: 'Add reminder' }).click();
+    await page.getByRole('button', { name: 'Save event' }).click();
+    await expect(notice).toHaveText('Exam scheduled.');
+    await expect(page.getByLabel('Event reminders').getByRole('listitem')).toHaveCount(2);
+    if (process.env.STUDORA_AUDIT_SCREENSHOTS) {
+      await page.screenshot({
+        path: process.env.STUDORA_AUDIT_SCREENSHOTS + '/student-exam-saved.png',
+      });
+    }
+    await page.getByRole('button', { name: 'Draft revision plan' }).click();
+    await page.getByRole('button', { name: 'Save to Study Planner' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Revision sessions saved' }),
+    ).toBeVisible();
+
+    await page.goto('/calendar?new=event');
+    await page.getByLabel('Event name').fill('Student journey workshop');
+    await page.locator('form.academic-form').getByLabel('Category').selectOption('assignment');
+    await page
+      .getByLabel('Start date and time')
+      .fill(new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 16));
+    await page.getByRole('button', { name: 'Save event' }).click();
+    await expect(notice).toHaveText('Event saved.');
+    await expect(page.getByRole('heading', { name: 'Student journey workshop' })).toBeVisible();
+
+    await page.goto('/goals');
+    await page.getByRole('button', { name: 'Save goal' }).click();
+    await expect(page.getByText('Goal saved.')).toBeVisible();
+    await page.getByLabel('Period').selectOption('weekly');
+    await page.getByRole('button', { name: 'Save goal' }).click();
+    await expect(page.getByRole('heading', { name: 'Weekly goals' })).toBeVisible();
+    await page.goto('/planner');
+    await page.getByLabel('Task title').fill('Student journey task');
+    await page.getByRole('button', { name: 'Add task', exact: true }).click();
+    await expect(notice).toHaveText('Task created.');
+    const complete = page.getByRole('button', { name: 'Complete Student journey task' });
+    await page.route('**/api/planner/tasks/*', (route) => route.abort(), { times: 1 });
+    await complete.click();
+    await expect(page.getByRole('alert')).toHaveText('Task could not be updated. Try again.');
+    await expect(complete).toBeEnabled();
+    await complete.click();
+    await expect(notice).toHaveText('Task completed.');
+    if (process.env.STUDORA_AUDIT_SCREENSHOTS) {
+      await page
+        .getByRole('group', { name: 'Filter tasks' })
+        .getByRole('button', { name: 'Completed' })
+        .click();
+      await page.screenshot({
+        path: process.env.STUDORA_AUDIT_SCREENSHOTS + '/student-task-completed.png',
+      });
+    }
+
+    await page.goto('/notes');
+    await page.getByRole('button', { name: 'New note' }).click();
+    await page.getByLabel('Note title').fill('Student journey note');
+    await page.getByRole('textbox', { name: 'Note', exact: true }).fill('First draft.');
+    await page.getByRole('button', { name: 'Save note' }).click();
+    await expect(notice).toHaveText('Note saved.');
+    await page.getByRole('button', { name: 'Edit note' }).click();
+    await page.getByRole('textbox', { name: 'Note', exact: true }).fill('Updated draft.');
+    await page.getByRole('button', { name: 'Save note' }).click();
+    await expect(notice).toHaveText('Changes saved.');
+    await page.reload();
+    await expect(page.getByText('Updated draft.')).toBeVisible();
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.getByRole('button', { name: 'Delete note' }).click();
+    await expect(notice).toHaveText('Note deleted.');
+
+    await page.goto('/study');
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Finish session' }).click();
+    await expect(notice).toHaveText('Study session saved.');
+
+    await page.goto('/mood');
+    await page
+      .getByPlaceholder('Optional note about your study energy or mindset')
+      .fill('Ready to study.');
+    await page.getByRole('button', { name: 'Save check-in' }).click();
+    await expect(page.getByText('Mood saved.')).toBeVisible();
+    await page.goto('/profile');
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Journey Student');
+    await page.getByRole('button', { name: 'Save name' }).click();
+    await expect(page.getByText('Display name updated.')).toBeVisible();
+    await page.goto('/settings');
+    await page.getByText('Appearance', { exact: true }).click();
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    await expect(notice).toHaveText('Color theme saved on this device.');
+
+    await page.goto('/quizzes');
+    await page.getByRole('button', { name: 'Create quiz', exact: true }).first().click();
+    await page.getByLabel('Quiz title').fill(quizTitle);
+    await page.getByLabel('First question').fill('Does a triangle have three sides?');
+    await page.getByLabel('Question type').selectOption('true_false');
+    await page.getByLabel('Correct answer').selectOption('true');
+
+    const create = page.waitForResponse(
+      (response) => response.url() === api + '/quizzes' && response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save quiz' }).click();
+    const created = await create;
+    expect(created.status()).toBe(201);
+    quizId = (await created.json()).data.id;
+    await expect(notice).toHaveText('Quiz created.');
+    await page.reload();
+    await expect(page.getByRole('heading', { name: quizTitle })).toBeVisible();
+    await page.getByRole('button', { name: 'Start quiz' }).click();
+    await page.getByRole('radio', { name: 'True', exact: true }).check();
+    const submit = page.waitForResponse(api + '/quizzes/' + quizId + '/attempts');
+    await page.getByRole('button', { name: 'Submit answers' }).click();
+    expect((await submit).status()).toBe(201);
+    await expect(notice).toHaveText('Quiz attempt saved.');
+    if (process.env.STUDORA_AUDIT_SCREENSHOTS) {
+      await page.screenshot({
+        path: process.env.STUDORA_AUDIT_SCREENSHOTS + '/student-quiz-saved.png',
+      });
+    }
+
+    await page.goto('/flashcards');
+    await page.getByRole('button', { name: 'Create deck', exact: true }).first().click();
+    await page.getByLabel('Deck title').fill(deckTitle);
+    await page.getByLabel('Front', { exact: true }).fill('What is a triangle?');
+    await page.getByLabel('Back', { exact: true }).fill('A polygon with three sides.');
+    const saveDeck = page.waitForResponse(
+      (response) =>
+        response.url() === api + '/flashcard-decks' && response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Create deck', exact: true }).click();
+    const deckResponse = await saveDeck;
+    expect(deckResponse.status()).toBe(201);
+    deckId = (await deckResponse.json()).data.id;
+    await expect(notice).toHaveText('Flashcard deck created.');
+    await page.getByRole('button', { name: 'Review due' }).click();
+    await page.getByRole('button', { name: 'Reveal answer' }).click();
+    await expect(page.getByText('A polygon with three sides.')).toBeVisible();
+    await page.getByRole('button', { name: 'Good', exact: true }).click();
+    await expect(notice).toHaveText('Flashcard review saved.');
+
+    const visitor = await browser.newContext({ baseURL });
+    try {
+      await onboard(await visitor.newPage());
+      expect((await visitor.request.get(api + '/quizzes/' + quizId)).status()).toBe(404);
+      expect((await visitor.request.get(api + '/flashcard-decks/' + deckId)).status()).toBe(404);
+    } finally {
+      await visitor.request.post(api + '/privacy/delete', {
+        data: { password, confirmation: 'DELETE MY ACCOUNT' },
+      });
+      await visitor.close();
+    }
+
+    await page.goto('/progress');
+    await expect(page.getByText('1 day streak', { exact: false })).toBeVisible();
+    await page.goto('/goals');
+    await expect(page.getByText('Completed · 1 of 1')).toHaveCount(2);
+    await page.goto('/achievements');
+    await expect(page.getByText(/^[1-9] of 13 unlocked$/)).toBeVisible();
+
+    await page.goto('/brain-gym');
+    await gameCard(page, 'Attention Scan').getByRole('button', { name: 'Play' }).click();
+    for (let round = 0; round < 8; round++) {
+      const target = await page.locator('.gym-instruction strong').innerText();
+      await page
+        .getByRole('group', { name: 'Code choices' })
+        .getByRole('button', {
+          name: target,
+          exact: true,
+        })
+        .click();
+    }
+    await expect(page.getByText('Result saved to your history.')).toBeVisible();
+    await practiceThreeGames(page);
+
+    await page.locator('summary[aria-label^="Account for"]').click();
+    await page.getByRole('button', { name: 'Log out' }).click();
+    await expect(page).toHaveURL('/login');
+    await page.getByPlaceholder('student@example.com').fill(email);
+    await page.getByPlaceholder('At least 8 characters').fill(password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL('/');
+    await page.goto('/profile');
+    await expect(page.getByRole('heading', { name: 'Journey Student' })).toBeVisible();
+    await page.goto('/planner');
+    await page
+      .getByRole('group', { name: 'Filter tasks' })
+      .getByRole('button', { name: 'Completed' })
+      .click();
+    await expect(
+      page.getByRole('button', { name: 'Mark Student journey task open' }),
+    ).toBeVisible();
+    await page.goto('/notifications/settings');
+    await expect(page.getByLabel('Time zone', { exact: true })).toHaveValue('Asia/Kolkata');
+    await page.goto('/exams');
+    await expect(page.getByRole('button', { name: /Student journey exam/ })).toBeVisible();
+    await page.goto('/flashcards');
+    await expect(page.getByRole('heading', { name: deckTitle })).toBeVisible();
+    await page.getByRole('button', { name: 'Review due' }).click();
+    await expect(page.getByRole('button', { name: 'Reveal answer' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back to decks' }).first().click();
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(notice).toHaveText('Flashcard deck deleted.');
+    await page.reload();
+    expect((await page.request.get(api + '/flashcard-decks/' + deckId)).status()).toBe(404);
+    await expect(page.getByRole('heading', { name: deckTitle })).toHaveCount(0);
+
+    await page.goto('/quizzes');
+    await expect(page.getByRole('heading', { name: quizTitle })).toBeVisible();
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(notice).toHaveText('Quiz deleted.');
+    await page.reload();
+    expect((await page.request.get(api + '/quizzes/' + quizId)).status()).toBe(404);
+    await expect(page.getByRole('heading', { name: quizTitle })).toHaveCount(0);
+  } finally {
+    await page.request.post(api + '/privacy/delete', {
+      data: { password, confirmation: 'DELETE MY ACCOUNT' },
+    });
   }
 });

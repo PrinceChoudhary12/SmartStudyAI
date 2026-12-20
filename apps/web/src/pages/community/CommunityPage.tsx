@@ -65,7 +65,7 @@ export function CommunityPage(props: { userId: string; revision: number; refresh
         <div>
           <h2>Community</h2>
           <p className="page-description">
-            Find study partners and collaborate through your SmartStudy workspace.
+            Find study partners and collaborate through your Studora workspace.
           </p>
         </div>
       </header>

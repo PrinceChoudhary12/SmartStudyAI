@@ -14,7 +14,7 @@ import { dispatchAcademicReminders } from './lib/academicDispatch.js';
 import { createAuthToken, hashPassword } from './lib/auth.js';
 import { env } from './config/env.js';
 import { prisma } from './lib/prisma.js';
-import { lockProgress, recordProgress } from './lib/progress.js';
+import { goalProgress, lockProgress, readBadges, recordProgress } from './lib/progress.js';
 
 // Every integration scenario uses destructive fixture cleanup.
 const databaseUrl = process.env.DATABASE_URL;
@@ -1212,6 +1212,9 @@ describe('V7 progress', () => {
 
   it('keeps analytics and pagination private and preserves historical data without awarding XP', async () => {
     const owner = await account('analytics');
+    await prisma.notificationPreferences.create({
+      data: { userId: owner.id, timeZone: 'Asia/Kolkata' },
+    });
     const visitor = await account('visitor');
     const subject = await prisma.subject.create({ data: { userId: owner.id, name: 'Calculus' } });
     await prisma.studySession.create({
@@ -1221,7 +1224,8 @@ describe('V7 progress', () => {
         durationSeconds: 900,
         sessionType: 'focus',
         completed: true,
-        createdAt: new Date('2025-12-01T00:00:00Z'),
+        createdAt: new Date('2025-11-30T18:00:00Z'),
+        endedAt: new Date('2025-11-30T18:45:00Z'),
       },
     });
     const task = await prisma.plannerTask.create({
@@ -1249,6 +1253,9 @@ describe('V7 progress', () => {
     expect(all.status).toBe(200);
     expect(all.body.data.aggregates).toContainEqual(
       expect.objectContaining({ metric: 'total', label: 'study', total: 900 }),
+    );
+    expect(all.body.data.aggregates).toContainEqual(
+      expect.objectContaining({ metric: 'trend', label: 'study', key: '2025-12-01' }),
     );
     const today = await request(app)
       .get('/api/progress/analytics?range=today')
@@ -1315,6 +1322,95 @@ describe('V7 progress', () => {
     expect(
       response.body.data.aggregates.filter((entry: { metric: string }) => entry.metric === 'trend'),
     ).toHaveLength(1);
+  });
+
+  it('credits IST midnight, resets Monday goals, and preserves earned rewards through a zone change', async () => {
+    const { id } = await account('local-calendar');
+    await prisma.notificationPreferences.create({
+      data: { userId: id, timeZone: 'Asia/Kolkata' },
+    });
+    const activeFrom = new Date('2027-01-01T00:00:00Z');
+    await prisma.progressGoal.createMany({
+      data: (['daily', 'weekly'] as const).map((period) => ({
+        userId: id,
+        period,
+        metric: 'sessions',
+        target: 1,
+        activeFrom,
+      })),
+    });
+    async function finish(sourceId: string, at: string) {
+      await prisma.$transaction(async (tx) => {
+        await lockProgress(tx, id);
+        await recordProgress(tx, {
+          userId: id,
+          kind: 'study',
+          sourceId,
+          units: 900,
+          now: new Date(at),
+        });
+      });
+    }
+    // Sunday at 11:55 PM and Monday at 12:15 AM in India, both still Sunday in UTC.
+    await finish('sunday', '2027-01-03T18:25:00Z');
+    await finish('monday', '2027-01-03T18:45:00Z');
+    await finish('monday', '2027-01-03T18:45:00Z');
+    const now = new Date('2027-01-03T19:00:00Z');
+    const goals = await prisma.progressGoal.findMany({ where: { userId: id } });
+    for (const goal of goals) {
+      expect(await goalProgress(prisma, goal, now, 'Asia/Kolkata')).toMatchObject({
+        progress: 1,
+        completion: { startsOn: new Date('2027-01-04') },
+      });
+    }
+    expect((await readBadges(prisma, id, now, 'Asia/Kolkata')).streak).toMatchObject({
+      current: 2,
+      lastActivityDay: '2027-01-04',
+    });
+    await prisma.notificationPreferences.update({
+      where: { userId: id },
+      data: { timeZone: 'America/New_York' },
+    });
+    await finish('after-change', '2027-01-03T19:00:00Z');
+    expect(await prisma.goalCompletion.count({ where: { userId: id } })).toBe(4);
+    expect(
+      await prisma.progressEvent.aggregate({ where: { userId: id }, _sum: { xp: true } }),
+    ).toMatchObject({ _sum: { xp: 260 } });
+  });
+
+  it('applies local XP caps and repeat keys across overlapping reward windows', async () => {
+    const { id } = await account('local-xp');
+    await prisma.notificationPreferences.create({ data: { userId: id, timeZone: 'Asia/Kolkata' } });
+    async function quiz(repeatKey: string, at: string) {
+      await prisma.$transaction(async (tx) => {
+        await lockProgress(tx, id);
+        await recordProgress(tx, {
+          userId: id,
+          kind: 'quiz',
+          sourceId: randomUUID(),
+          repeatKey,
+          now: new Date(at),
+        });
+      });
+    }
+    for (const key of ['a', 'b', 'c', 'd']) await quiz(key, '2026-12-31T18:20:00Z');
+    await quiz('a', '2026-12-31T18:45:00Z');
+    await prisma.notificationPreferences.update({
+      where: { userId: id },
+      data: { timeZone: 'America/New_York' },
+    });
+    await quiz('a', '2026-12-31T19:00:00Z');
+    await quiz('e', '2026-12-31T19:00:00Z');
+    const ledger = await prisma.progressEvent.findMany({
+      where: { userId: id },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(ledger.map(({ key }) => key).sort()).toEqual([
+      '2026-12-31:a',
+      '2026-12-31:b',
+      '2026-12-31:c',
+      '2027-01-01:a',
+    ]);
   });
 
   it('tracks a longest run across calendar boundaries without counting duplicate days', async () => {
@@ -1430,9 +1526,9 @@ describe('V8 assistant', () => {
     expect(sent).toContain('Treat this as reference only.');
     expect(sent).not.toContain('Private Fixture Name');
     expect(sent).not.toContain('fixture-password');
-    expect(
-      (await request(app).get(path).set('Cookie', owner.cookie)).body.data.messages,
-    ).toHaveLength(2);
+    const savedConversation = await request(app).get(path).set('Cookie', owner.cookie);
+    expect(savedConversation.status).toBe(200);
+    expect(savedConversation.body.data.messages).toHaveLength(2);
     expect(
       (await request(app).patch(path).set('Cookie', owner.cookie).send({ title: 'Renamed' }))
         .status,
@@ -2425,6 +2521,52 @@ describe('Academic reminders and scheduling', () => {
       ],
     };
   }
+  it('validates default browser zones and rejects past reminder rules atomically', async () => {
+    const owner = await academicOwner();
+    try {
+      const prefs = await request(app)
+        .get('/api/academic/preferences?timeZone=Asia%2FKolkata')
+        .set('Cookie', owner.cookie);
+      expect(prefs.body.data.timeZone).toBe('Asia/Kolkata');
+      const past = await request(app)
+        .post('/api/academic/events')
+        .set('Cookie', owner.cookie)
+        .send({ ...eventBody(), reminders: [{ mode: 'custom', at: hours(-1).toISOString() }] });
+      expect(past.status).toBe(400);
+      expect(await prisma.academicEvent.count({ where: { userId: owner.id } })).toBe(0);
+      const body = eventBody();
+      const saved = await request(app)
+        .post('/api/academic/events')
+        .set('Cookie', owner.cookie)
+        .send({ ...body, reminders: [{ mode: 'minutes', minutes: 0 }] });
+      expect(saved.status).toBe(201);
+      expect(saved.body.data.reminders[0].scheduledAt).toBe(body.startsAt);
+    } finally {
+      await prisma.user.deleteMany({ where: { id: owner.id } });
+    }
+  });
+
+  it('uses one timer record when the same start request is retried', async () => {
+    const owner = await academicOwner();
+    try {
+      const clientSessionId = randomUUID();
+      const body = {
+        clientSessionId,
+        sessionType: 'focus',
+        durationSeconds: 1500,
+        completed: false,
+      };
+      const start = () =>
+        request(app).post('/api/study-sessions').set('Cookie', owner.cookie).send(body);
+      const [one, two] = await Promise.all([start(), start()]);
+      expect([one.status, two.status]).toEqual([201, 201]);
+      expect(one.body.data.id).toBe(two.body.data.id);
+      expect(await prisma.studySession.count({ where: { userId: owner.id } })).toBe(1);
+    } finally {
+      await prisma.user.deleteMany({ where: { id: owner.id } });
+    }
+  });
+
   it('persists multiple reminders, isolates event access, reschedules and cancels old jobs', async () => {
     const owner = await academicOwner();
     const other = await academicOwner();
@@ -2611,7 +2753,14 @@ describe('Academic reminders and scheduling', () => {
       const response = await request(app).post(path).set('Authorization', `Bearer ${secret}`);
       expect(response.status).toBe(200);
       expect(response.body.success).toBe(true);
-      expect(response.body.data).toMatchObject({ claimed: 1, delivered: 1, failed: 0 });
+      expect(response.body.data).toMatchObject({
+        claimed: 1,
+        delivered: 1,
+        failed: 0,
+        pushDisabled: 1,
+        pushAttempted: 0,
+        pushAccepted: 0,
+      });
       expect(response.text).not.toContain('Private Confidential Exam Title');
       expect(response.text).not.toContain(secret);
       expect(response.text).not.toContain(owner.email);
@@ -2680,7 +2829,15 @@ describe('Academic reminders and scheduling', () => {
         return 'accepted';
       });
       const firstRun = await dispatchAcademicReminders(at, sender);
-      expect(firstRun).toMatchObject({ claimed: 1, expired: 1, retry: 1, failed: 0 });
+      expect(firstRun).toMatchObject({
+        claimed: 1,
+        expired: 1,
+        retry: 1,
+        failed: 0,
+        pushAttempted: 2,
+        pushAccepted: 1,
+        pushTemporaryFailure: 1,
+      });
       expect(
         (await prisma.academicReminder.findUniqueOrThrow({ where: { id: stuckPending.id } })).state,
       ).toBe('expired');

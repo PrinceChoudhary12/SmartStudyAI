@@ -1,5 +1,6 @@
+import { feedback } from '../lib/feedback';
 import { Link } from 'react-router-dom';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 
@@ -38,17 +39,42 @@ function formatSeconds(totalSeconds: number) {
   return `${mins}:${secs}`;
 }
 
-export function StudyPage() {
-  const [mode, setMode] = useState<SessionType>('focus');
-  const [remainingSeconds, setRemainingSeconds] = useState(defaultDurations.focus);
-  const [isRunning, setIsRunning] = useState(false);
+type Timer = { id: string; mode: SessionType; remaining: number; deadline: number | null };
+function readTimer(key: string): Timer | null {
+  try {
+    const item = JSON.parse(localStorage.getItem(key) ?? 'null') as Timer | null;
+    return item &&
+      Object.hasOwn(defaultDurations, item.mode) &&
+      typeof item.id === 'string' &&
+      Number.isFinite(item.remaining) &&
+      (item.deadline === null || Number.isFinite(item.deadline))
+      ? item
+      : null;
+  } catch {
+    return null;
+  }
+}
+const timeLeft = (timer: Timer) =>
+  timer.deadline === null
+    ? timer.remaining
+    : Math.max(0, Math.ceil((timer.deadline - Date.now()) / 1000));
+
+export function StudyPage({ userId }: { userId: string }) {
+  const timerKey = `studora-timer-${userId}`;
+  const [timer, setTimer] = useState(() => readTimer(timerKey));
+  const [mode, setMode] = useState<SessionType>(timer?.mode ?? 'focus');
+  const [remainingSeconds, setRemainingSeconds] = useState(() =>
+    timer ? timeLeft(timer) : defaultDurations.focus,
+  );
+  const isRunning = timer?.deadline != null && remainingSeconds > 0;
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [sessions, setSessions] = useState<StudySession[]>([]);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [savingSession, setSavingSession] = useState(false);
-  const trackedSession = useRef<Promise<string | null> | null>(null);
+  const saving = useRef(false);
+  const startingId = useRef<string | null>(null);
   const [sessionError, setSessionError] = useState('');
 
   useEffect(() => {
@@ -86,113 +112,139 @@ export function StudyPage() {
     };
   }, []);
 
-  const saveCompletedSession = useCallback(async () => {
+  const keepTimer = useCallback(
+    (value: Timer | null) => {
+      setTimer(value);
+      try {
+        if (value) localStorage.setItem(timerKey, JSON.stringify(value));
+        else localStorage.removeItem(timerKey);
+      } catch {
+        /* The timer still runs in this tab. */
+      }
+    },
+    [timerKey],
+  );
+
+  const saveCompletedSession = useCallback(
+    async (current: Timer) => {
+      const durationSeconds = defaultDurations[current.mode] - timeLeft(current);
+      if (!durationSeconds || saving.current) return;
+      saving.current = true;
+      setSavingSession(true);
+      setSessionError('');
+      const paused = {
+        ...current,
+        remaining: Math.max(0, defaultDurations[current.mode] - durationSeconds),
+        deadline: null,
+      };
+      keepTimer(paused);
+      try {
+        const response = await fetch(`${API_BASE_URL}/study-sessions/${current.id}`, {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            durationSeconds,
+            completed: true,
+            endedAt: new Date().toISOString(),
+          }),
+        });
+        if (!response.ok)
+          throw new Error(
+            'Session could not be saved. Your timer is paused. Try Finish session again.',
+          );
+        const { data } = (await response.json()) as { data: StudySession };
+        setLastSavedAt(data.createdAt);
+        setSessions((rows) => [data, ...rows.filter((row) => row.id !== data.id)]);
+        keepTimer(null);
+        setRemainingSeconds(defaultDurations[current.mode]);
+        feedback('success', 'Study session saved.');
+      } catch (requestError) {
+        setSessionError(
+          requestError instanceof Error ? requestError.message : 'Session could not be saved.',
+        );
+      } finally {
+        saving.current = false;
+        setSavingSession(false);
+      }
+    },
+    [keepTimer],
+  );
+
+  useEffect(() => {
+    if (!timer || timer.deadline === null) return;
+    const tick = () => {
+      const left = timeLeft(timer);
+      setRemainingSeconds(left);
+      if (!left) void saveCompletedSession(timer);
+    };
+    const interval = window.setInterval(tick, 250);
+    document.addEventListener('visibilitychange', tick);
+    tick();
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [timer, saveCompletedSession]);
+
+  const modeLabel = { focus: 'Focus', short_break: 'Short break', long_break: 'Long break' }[mode];
+  const handleModeChange = (nextMode: SessionType) => {
+    if (timer || saving.current) return;
+    setMode(nextMode);
+    setRemainingSeconds(defaultDurations[nextMode]);
+  };
+
+  const toggleRunning = async () => {
+    if (saving.current) return;
+    if (timer) {
+      const left = timeLeft(timer);
+      if (!left) return;
+      setRemainingSeconds(left);
+      keepTimer({
+        ...timer,
+        remaining: left,
+        deadline: isRunning ? null : Date.now() + left * 1000,
+      });
+      feedback('info', isRunning ? 'Timer paused.' : 'Timer resumed.');
+      return;
+    }
+    saving.current = true;
     setSavingSession(true);
     setSessionError('');
     try {
-      const payload = {
-        subjectId: selectedSubjectId || undefined,
-        sessionType: mode,
-        durationSeconds: defaultDurations[mode],
-        completed: true,
-      };
-
-      const tracked = trackedSession.current;
-      trackedSession.current = null;
-      const sessionId = await tracked;
-      const path = sessionId ? `/study-sessions/${sessionId}` : '/study-sessions';
-      const response = await fetch(`${API_BASE_URL}${path}`, {
-        method: sessionId ? 'PATCH' : 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (!response.ok) throw new Error('Completed session could not be saved.');
-
-      const data = (await response.json()) as { data?: StudySession };
-      setLastSavedAt(data.data?.createdAt ?? new Date().toISOString());
-      const refreshed = await fetch(`${API_BASE_URL}/study-sessions`, { credentials: 'include' });
-      if (refreshed.ok) {
-        const result = (await refreshed.json()) as { data?: StudySession[] };
-        setSessions(result.data ?? []);
-      }
-    } catch (requestError) {
-      setSessionError(
-        requestError instanceof Error
-          ? requestError.message
-          : 'Completed session could not be saved.',
-      );
-    } finally {
-      setSavingSession(false);
-    }
-  }, [mode, selectedSubjectId]);
-
-  useEffect(() => {
-    if (!isRunning) return;
-    if (remainingSeconds === 0) {
-      setIsRunning(false);
-      void saveCompletedSession();
-      return;
-    }
-    const timer = window.setTimeout(
-      () => setRemainingSeconds((current) => Math.max(0, current - 1)),
-      1000,
-    );
-    return () => window.clearTimeout(timer);
-  }, [isRunning, remainingSeconds, saveCompletedSession]);
-
-  const modeLabel = useMemo(() => {
-    switch (mode) {
-      case 'focus':
-        return 'Focus';
-      case 'short_break':
-        return 'Short break';
-      case 'long_break':
-        return 'Long break';
-      default:
-        return 'Focus';
-    }
-  }, [mode]);
-
-  const handleModeChange = (nextMode: SessionType) => {
-    trackedSession.current = null;
-    setMode(nextMode);
-    setRemainingSeconds(defaultDurations[nextMode]);
-    setIsRunning(false);
-  };
-
-  const toggleRunning = () => {
-    if (isRunning) {
-      setIsRunning(false);
-      return;
-    }
-    if (remainingSeconds === 0) setRemainingSeconds(defaultDurations[mode]);
-    if (mode === 'focus' && !trackedSession.current) {
-      trackedSession.current = fetch(`${API_BASE_URL}/study-sessions`, {
+      const id = (startingId.current ??= crypto.randomUUID());
+      const res = await fetch(`${API_BASE_URL}/study-sessions`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          clientSessionId: id,
           sessionType: mode,
           durationSeconds: defaultDurations[mode],
           subjectId: selectedSubjectId || undefined,
           completed: false,
         }),
-      })
-        .then(async (response) =>
-          response.ok ? ((await response.json()) as { data: StudySession }).data.id : null,
-        )
-        .catch(() => null);
+      });
+      if (!res.ok) throw new Error('Could not start the timer. Try again.');
+      keepTimer({
+        id,
+        mode,
+        remaining: defaultDurations[mode],
+        deadline: Date.now() + defaultDurations[mode] * 1000,
+      });
+      startingId.current = null;
+      feedback('info', 'Timer started.');
+    } catch (error) {
+      setSessionError(error instanceof Error ? error.message : 'Could not start the timer.');
+    } finally {
+      saving.current = false;
+      setSavingSession(false);
     }
-    setIsRunning(true);
   };
 
   const resetTimer = () => {
-    trackedSession.current = null;
-    setIsRunning(false);
+    if (timer && !window.confirm('Reset this timer and discard its elapsed time?')) return;
+    keepTimer(null);
     setRemainingSeconds(defaultDurations[mode]);
   };
 
@@ -224,6 +276,7 @@ export function StudyPage() {
                   type="button"
                   variant={mode === item ? 'primary' : 'secondary'}
                   onClick={() => handleModeChange(item)}
+                  disabled={Boolean(timer) || savingSession}
                 >
                   {item === 'focus'
                     ? 'Focus'
@@ -240,20 +293,55 @@ export function StudyPage() {
 
             <div className="timer-actions">
               <Button type="button" onClick={toggleRunning} disabled={savingSession}>
-                {isRunning ? 'Pause' : 'Start'}
+                {isRunning ? 'Pause' : timer ? 'Resume' : 'Start'}
               </Button>
-              <Button type="button" variant="secondary" onClick={resetTimer}>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={resetTimer}
+                disabled={savingSession}
+              >
                 Reset
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!timer || savingSession || remainingSeconds === defaultDurations[mode]}
+                onClick={() => {
+                  if (timer) void saveCompletedSession(timer);
+                }}
+              >
+                Finish session
               </Button>
             </div>
 
             <p className="inline-state">
-              Current mode: <strong>{modeLabel}</strong>
+              {modeLabel} ·{' '}
+              {savingSession ? 'Working…' : isRunning ? 'Running' : timer ? 'Paused' : 'Ready'}
+              {timer?.deadline && (
+                <>
+                  {' '}
+                  · Ends at{' '}
+                  {new Date(timer.deadline).toLocaleTimeString(undefined, {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  })}
+                </>
+              )}
+            </p>
+            <progress
+              aria-label="Session progress"
+              value={defaultDurations[mode] - remainingSeconds}
+              max={defaultDurations[mode]}
+            />
+            <p className="inline-state">
+              If the browser suspends this app, the timer catches up when you reopen it.
             </p>
 
             <label style={{ display: 'grid', gap: 8 }}>
               <span>Subject</span>
               <select
+                disabled={Boolean(timer) || savingSession}
                 value={selectedSubjectId}
                 onChange={(event) => setSelectedSubjectId(event.target.value)}
               >

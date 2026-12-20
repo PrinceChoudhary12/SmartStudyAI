@@ -31,12 +31,20 @@ export function mountPilotFrontend(app: Express, directory = resolve('public')) 
       fallthrough: false,
     }),
   );
-  const pwaFiles = ['/sw.js', '/manifest.webmanifest'];
+  const pwaFiles = ['/sw.js', '/manifest.webmanifest', '/favicon.ico'];
   app.get(pwaFiles, (req, res, next) => {
     return res.sendFile(req.path.slice(1), { root: directory }, (error) => {
       if (error) next(error);
     });
   });
+  app.use(
+    '/brand',
+    express.static(resolve(directory, 'brand'), {
+      index: false,
+      dotfiles: 'deny',
+      fallthrough: false,
+    }),
+  );
   app.use(
     '/pwa',
     express.static(resolve(directory, 'pwa'), {
