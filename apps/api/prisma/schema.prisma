@@ -404,6 +404,9 @@ model ProgressEvent {
   day       DateTime     @db.Date
   createdAt DateTime     @default(now())
 
+  rewardStartsAt DateTime?
+  rewardEndsAt   DateTime?
+
   @@unique([userId, kind, key])
   @@index([userId, kind, day])
   @@index([userId, createdAt, id])
@@ -433,6 +436,9 @@ model GoalCompletion {
   target    Int
   achieved  Int
   createdAt DateTime   @default(now())
+
+  periodStartsAt DateTime?
+  periodEndsAt   DateTime?
 
   @@unique([userId, period, metric, startsOn])
   @@index([userId, createdAt])

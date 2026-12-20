@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { shiftDay } from '@smartstudy-ai/shared';
+import { formattedWhen } from '../lib/academic';
 
 const api = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 
@@ -83,6 +85,7 @@ type Summary = {
   weeklyActivities: number;
   recentDays: string[];
   today: string;
+  timeZone: string;
 };
 
 function Notice({ error, retry }: { error: string; retry: () => void }) {
@@ -219,7 +222,9 @@ export function AchievementsPage() {
                   </summary>
                   <p>
                     {badge.category} ·{' '}
-                    {badge.unlockedAt ? `Unlocked ${badge.unlockedAt.slice(0, 10)} UTC` : 'Locked'}
+                    {badge.unlockedAt
+                      ? `Unlocked ${formattedWhen(badge.unlockedAt, summary.data!.timeZone)}`
+                      : 'Locked'}
                   </p>
                   <progress value={badge.progress} max={badge.target} aria-label={badge.name} />
                   <p>
@@ -282,7 +287,10 @@ export function GoalsPage() {
       <header className="page-heading">
         <div>
           <h2>Study goals</h2>
-          <p>Daily goals follow UTC. Weekly goals begin Monday at 00:00 UTC.</p>
+          <p>
+            Daily goals reset at local midnight. Weekly goals start on Monday
+            {summary.data ? ` (${summary.data.timeZone}).` : '.'}
+          </p>
         </div>
       </header>
       <form className="dashboard-panel progress-form" onSubmit={submit}>
@@ -581,7 +589,7 @@ export function ProgressPage() {
             </strong>
             <p>
               {summary.data.streak.lastActivityDay
-                ? `Last qualified day ${summary.data.streak.lastActivityDay} UTC`
+                ? `Last qualified day ${summary.data.streak.lastActivityDay}`
                 : 'Complete a qualifying focus session, quiz, or due review to start.'}
             </p>
           </div>
@@ -592,12 +600,10 @@ export function ProgressPage() {
       {summary.data && (
         <section className="dashboard-panel progress-panel">
           <h3>Study calendar</h3>
-          <p>Qualifying study days in the last 30 UTC days.</p>
+          <p>Qualifying study days in your last 30 calendar days.</p>
           <ol className="progress-calendar">
             {Array.from({ length: 30 }, (_, index) => {
-              const date = new Date(Date.parse(summary.data!.today) - (29 - index) * 86_400_000)
-                .toISOString()
-                .slice(0, 10);
+              const date = shiftDay(summary.data!.today, index - 29);
               const studied = summary.data!.recentDays.includes(date);
               return (
                 <li key={date} className={studied ? 'studied' : ''}>
@@ -698,9 +704,7 @@ export function ProgressPage() {
             ) : (
               <p>No activity for this series and date range.</p>
             )}
-            <p>
-              UTC dates. All-time charts group activity by month and show up to 24 recent buckets.
-            </p>
+            <p>Dates use your saved time zone. All-time charts show up to 24 recent months.</p>
           </section>
           <section className="dashboard-panel progress-panel">
             <h3>Subject activity</h3>

@@ -120,7 +120,10 @@ safety.get(
         : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
     const totals = await prisma.progressEvent.groupBy({
       by: ['userId'],
-      where: { userId: { in: profiles.map((row) => row.userId) }, day: { gte: day, lt: end } },
+      where: {
+        userId: { in: profiles.map((row) => row.userId) },
+        createdAt: { gte: day, lt: end },
+      },
       _sum: { xp: true },
     });
     const scores = new Map(totals.map((row) => [row.userId, row._sum.xp ?? 0]));

@@ -11,6 +11,7 @@ import {
 } from '@smartstudy-ai/shared';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { lockProgress } from '../lib/progress.js';
 import { requireCondition } from '../lib/community/policy.js';
 import { requireAuth, requireOnboarded } from '../middleware/auth.js';
 import { academicRoute } from './academicHttp.js';
@@ -327,10 +328,13 @@ academicRouter.put(
         ? nextDailyTime(new Date(), values.timeZone, values.preferredTime)
         : null,
     };
-    const row = await prisma.notificationPreferences.upsert({
-      where: { userId },
-      create: { userId, ...valuesToSave },
-      update: valuesToSave,
+    const row = await prisma.$transaction(async (tx) => {
+      await lockProgress(tx, userId);
+      return tx.notificationPreferences.upsert({
+        where: { userId },
+        create: { userId, ...valuesToSave },
+        update: valuesToSave,
+      });
     });
     return { ...row, dailyStudy };
   }),

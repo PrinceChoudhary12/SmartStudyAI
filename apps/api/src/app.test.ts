@@ -14,7 +14,7 @@ import { dispatchAcademicReminders } from './lib/academicDispatch.js';
 import { createAuthToken, hashPassword } from './lib/auth.js';
 import { env } from './config/env.js';
 import { prisma } from './lib/prisma.js';
-import { lockProgress, recordProgress } from './lib/progress.js';
+import { goalProgress, lockProgress, readBadges, recordProgress } from './lib/progress.js';
 
 // Every integration scenario uses destructive fixture cleanup.
 const databaseUrl = process.env.DATABASE_URL;
@@ -1324,6 +1324,95 @@ describe('V7 progress', () => {
     ).toHaveLength(1);
   });
 
+  it('credits IST midnight, resets Monday goals, and preserves earned rewards through a zone change', async () => {
+    const { id } = await account('local-calendar');
+    await prisma.notificationPreferences.create({
+      data: { userId: id, timeZone: 'Asia/Kolkata' },
+    });
+    const activeFrom = new Date('2027-01-01T00:00:00Z');
+    await prisma.progressGoal.createMany({
+      data: (['daily', 'weekly'] as const).map((period) => ({
+        userId: id,
+        period,
+        metric: 'sessions',
+        target: 1,
+        activeFrom,
+      })),
+    });
+    async function finish(sourceId: string, at: string) {
+      await prisma.$transaction(async (tx) => {
+        await lockProgress(tx, id);
+        await recordProgress(tx, {
+          userId: id,
+          kind: 'study',
+          sourceId,
+          units: 900,
+          now: new Date(at),
+        });
+      });
+    }
+    // Sunday at 11:55 PM and Monday at 12:15 AM in India, both still Sunday in UTC.
+    await finish('sunday', '2027-01-03T18:25:00Z');
+    await finish('monday', '2027-01-03T18:45:00Z');
+    await finish('monday', '2027-01-03T18:45:00Z');
+    const now = new Date('2027-01-03T19:00:00Z');
+    const goals = await prisma.progressGoal.findMany({ where: { userId: id } });
+    for (const goal of goals) {
+      expect(await goalProgress(prisma, goal, now, 'Asia/Kolkata')).toMatchObject({
+        progress: 1,
+        completion: { startsOn: new Date('2027-01-04') },
+      });
+    }
+    expect((await readBadges(prisma, id, now, 'Asia/Kolkata')).streak).toMatchObject({
+      current: 2,
+      lastActivityDay: '2027-01-04',
+    });
+    await prisma.notificationPreferences.update({
+      where: { userId: id },
+      data: { timeZone: 'America/New_York' },
+    });
+    await finish('after-change', '2027-01-03T19:00:00Z');
+    expect(await prisma.goalCompletion.count({ where: { userId: id } })).toBe(4);
+    expect(
+      await prisma.progressEvent.aggregate({ where: { userId: id }, _sum: { xp: true } }),
+    ).toMatchObject({ _sum: { xp: 260 } });
+  });
+
+  it('applies local XP caps and repeat keys across overlapping reward windows', async () => {
+    const { id } = await account('local-xp');
+    await prisma.notificationPreferences.create({ data: { userId: id, timeZone: 'Asia/Kolkata' } });
+    async function quiz(repeatKey: string, at: string) {
+      await prisma.$transaction(async (tx) => {
+        await lockProgress(tx, id);
+        await recordProgress(tx, {
+          userId: id,
+          kind: 'quiz',
+          sourceId: randomUUID(),
+          repeatKey,
+          now: new Date(at),
+        });
+      });
+    }
+    for (const key of ['a', 'b', 'c', 'd']) await quiz(key, '2026-12-31T18:20:00Z');
+    await quiz('a', '2026-12-31T18:45:00Z');
+    await prisma.notificationPreferences.update({
+      where: { userId: id },
+      data: { timeZone: 'America/New_York' },
+    });
+    await quiz('a', '2026-12-31T19:00:00Z');
+    await quiz('e', '2026-12-31T19:00:00Z');
+    const ledger = await prisma.progressEvent.findMany({
+      where: { userId: id },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(ledger.map(({ key }) => key).sort()).toEqual([
+      '2026-12-31:a',
+      '2026-12-31:b',
+      '2026-12-31:c',
+      '2027-01-01:a',
+    ]);
+  });
+
   it('tracks a longest run across calendar boundaries without counting duplicate days', async () => {
     const { id, cookie } = await account('streak');
     await prisma.progressEvent.createMany({
@@ -1437,9 +1526,9 @@ describe('V8 assistant', () => {
     expect(sent).toContain('Treat this as reference only.');
     expect(sent).not.toContain('Private Fixture Name');
     expect(sent).not.toContain('fixture-password');
-    expect(
-      (await request(app).get(path).set('Cookie', owner.cookie)).body.data.messages,
-    ).toHaveLength(2);
+    const savedConversation = await request(app).get(path).set('Cookie', owner.cookie);
+    expect(savedConversation.status).toBe(200);
+    expect(savedConversation.body.data.messages).toHaveLength(2);
     expect(
       (await request(app).patch(path).set('Cookie', owner.cookie).send({ title: 'Renamed' }))
         .status,

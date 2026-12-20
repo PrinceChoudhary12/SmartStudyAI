@@ -1,12 +1,6 @@
 import { Prisma, type GoalMetric, type GoalPeriod, type ProgressGoal } from '@prisma/client';
-import {
-  badgeDefinitions,
-  dayMs,
-  levelProgress,
-  periodStart,
-  rewards,
-  utcDay,
-} from './progressPolicy.js';
+import { badgeDefinitions, dayMs, levelProgress, rewards } from './progressPolicy.js';
+import { progressWindow, progressZone } from './progressCalendar.js';
 
 // Reward transactions hold one account lock and issue several dependent
 // writes. The scoped budget covers the measured remote-database scenario.
@@ -28,7 +22,7 @@ export async function lockProgress(tx: Tx, userId: string) {
   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
 }
 
-export async function readBadges(tx: Tx, userId: string, now: Date) {
+export async function readBadges(tx: Tx, userId: string, now: Date, zone: string) {
   const rows = await tx.$queryRaw<
     Array<{
       counts: Record<string, number>;
@@ -41,7 +35,8 @@ export async function readBadges(tx: Tx, userId: string, now: Date) {
     }>
   >`
     WITH events AS MATERIALIZED (
-      SELECT kind, day FROM "ProgressEvent" WHERE "userId" = ${userId}
+      SELECT kind, ("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${zone})::date AS day
+      FROM "ProgressEvent" WHERE "userId" = ${userId}
     ), days AS (
       SELECT DISTINCT day FROM events WHERE kind IN ('study', 'quiz', 'review')
     ), runs AS (
@@ -63,7 +58,8 @@ export async function readBadges(tx: Tx, userId: string, now: Date) {
     LEFT JOIN "AchievementUnlock" AS unlock ON unlock."userId" = ${userId}
   `;
   const [row] = rows;
-  const active = row.latest && utcDay(now).getTime() - row.latest.getTime() <= dayMs;
+  const active =
+    row.latest && progressWindow('daily', now, zone).date.getTime() - row.latest.getTime() <= dayMs;
   const streak = {
     current: active ? row.lastLength : 0,
     longest: row.longest,
@@ -84,40 +80,42 @@ export async function readBadges(tx: Tx, userId: string, now: Date) {
   };
 }
 
-export async function xpSummary(tx: Tx, userId: string, now: Date) {
+export async function xpSummary(tx: Tx, userId: string, now: Date, zone: string) {
+  const { start, end } = progressWindow('daily', now, zone);
   const [row] = await tx.$queryRaw<Array<{ total: number; today: number }>>`
     SELECT COALESCE(SUM(xp), 0)::float8 AS total,
-      COALESCE(SUM(xp) FILTER (WHERE "day" = ${utcDay(now)}::date), 0)::float8 AS today
+      COALESCE(SUM(xp) FILTER (WHERE "createdAt" >= ${start} AND "createdAt" < ${end}), 0)::float8 AS today
     FROM "ProgressEvent" WHERE "userId" = ${userId}
   `;
   const level = levelProgress(row.total);
   return { ...level, leveledUpToday: level.level > levelProgress(row.total - row.today).level };
 }
 
-export async function goalProgress(tx: Tx, goal: ProgressGoal, now: Date) {
-  const startsOn = periodStart(goal.period, now);
-  const end = new Date(startsOn.getTime() + (goal.period === 'daily' ? 1 : 7) * dayMs);
+export async function goalProgress(tx: Tx, goal: ProgressGoal, now: Date, zone: string) {
+  const { date: startsOn, start, end } = progressWindow(goal.period, now, zone);
   const where = {
     userId: goal.userId,
     kind: goalKinds[goal.metric],
-    day: { gte: startsOn, lt: end },
-    createdAt: { gte: goal.activeFrom },
+    createdAt: { gte: new Date(Math.max(+start, +goal.activeFrom)), lt: end },
   };
+  const previous = new Date(+start - (goal.period === 'daily' ? 1 : 7) * dayMs);
   const [activity, completion] = await Promise.all([
     tx.progressEvent.aggregate({ where, _sum: { units: true }, _count: { _all: true } }),
-    tx.goalCompletion.findUnique({
+    tx.goalCompletion.findFirst({
       where: {
-        userId_period_metric_startsOn: {
-          userId: goal.userId,
-          period: goal.period,
-          metric: goal.metric,
-          startsOn,
-        },
+        userId: goal.userId,
+        period: goal.period,
+        metric: goal.metric,
+        OR: [
+          { startsOn },
+          { periodStartsAt: { lt: end }, periodEndsAt: { gt: start } },
+          { periodStartsAt: null, startsOn: { gt: previous, lt: end } },
+        ],
       },
+      orderBy: { createdAt: 'desc' },
     }),
   ]);
   return {
-    startsOn,
     completion,
     progress:
       goal.metric === 'studyMinutes'
@@ -142,12 +140,31 @@ export async function recordProgress(
   },
 ) {
   const { userId, kind, sourceId, now } = event;
-  const day = utcDay(now);
-  const key = event.repeatKey === undefined ? sourceId : `${dayKey(day)}:${event.repeatKey}`;
+  const zone = await progressZone(tx, userId);
+  const daily = progressWindow('daily', now, zone);
+  const weekly = progressWindow('weekly', now, zone);
+  const day = daily.date;
+  const key = event.repeatKey === undefined ? sourceId : `${daily.key}:${event.repeatKey}`;
   const policy = rewards[kind];
   const where = { userId, kind };
-  const today = await tx.progressEvent.count({ where: { ...where, day } });
-  if (today >= policy.cap) return;
+  // An overlapping prior reward window continues to count after a zone change.
+  // Legacy rows used midnight UTC and retain that policy without a backfill.
+  const [eligibility] = await tx.$queryRaw<Array<{ count: number; repeated: boolean }>>`
+    SELECT COUNT(*)::int AS count,
+      COALESCE(BOOL_OR(substring(key FROM 12) = ${event.repeatKey ?? null}::text), false) AS repeated
+    FROM "ProgressEvent"
+    WHERE "userId" = ${userId} AND kind = ${kind}::"ProgressKind"
+      AND day BETWEEN ${new Date(+daily.start - 2 * dayMs)}::date
+        AND ${new Date(+daily.end + dayMs)}::date
+      AND (
+        ("createdAt" >= ${daily.start} AND "createdAt" < ${daily.end})
+        OR (
+          COALESCE("rewardStartsAt", day::timestamp) < ${daily.end}
+          AND COALESCE("rewardEndsAt", day + interval '1 day') > ${daily.start}
+        )
+      )
+  `;
+  if (eligibility.count >= policy.cap || eligibility.repeated) return;
   if (
     event.verifiedStart &&
     (await tx.progressEvent.findFirst({
@@ -167,6 +184,8 @@ export async function recordProgress(
       subjectId: event.subjectId,
       xp: policy.xp + (kind === 'quiz' && event.bonus ? 5 : 0),
       createdAt: now,
+      rewardStartsAt: daily.start,
+      rewardEndsAt: daily.end,
     },
     skipDuplicates: true,
   });
@@ -175,8 +194,6 @@ export async function recordProgress(
   const goalMetrics = (Object.keys(goalKinds) as GoalMetric[]).filter(
     (metric) => goalKinds[metric] === kind,
   );
-  const dailyStart = dayKey(periodStart('daily', now));
-  const weeklyStart = dayKey(periodStart('weekly', now));
   const completedGoals = await tx.$queryRaw<
     Array<{
       period: GoalPeriod;
@@ -184,11 +201,14 @@ export async function recordProgress(
       startsOn: Date;
       target: number;
       achieved: number;
+      bonusAlreadyEarned: boolean;
     }>
   >`
     WITH active_goals AS (
       SELECT "period", "metric", "target", "activeFrom",
-        CASE WHEN "period" = 'daily' THEN ${dailyStart}::date ELSE ${weeklyStart}::date END AS starts_on
+        CASE WHEN "period" = 'daily' THEN ${daily.key}::date ELSE ${weekly.key}::date END AS starts_on,
+        CASE WHEN "period" = 'daily' THEN ${daily.start}::timestamp ELSE ${weekly.start}::timestamp END AS starts_at,
+        CASE WHEN "period" = 'daily' THEN ${daily.end}::timestamp ELSE ${weekly.end}::timestamp END AS ends_at
       FROM "ProgressGoal"
       WHERE "userId" = ${userId}
         AND "active"
@@ -196,41 +216,77 @@ export async function recordProgress(
     )
     SELECT goal."period", goal."metric", goal."target", goal.starts_on AS "startsOn",
       CASE WHEN goal."metric" = 'studyMinutes' THEN (SUM(event.units) / 60)::int
-        ELSE COUNT(*)::int END AS achieved
+        ELSE COUNT(*)::int END AS achieved,
+      EXISTS (
+        SELECT 1 FROM "GoalCompletion" completion
+        JOIN "ProgressEvent" award ON award."userId" = completion."userId"
+          AND award.kind = 'goal' AND award."sourceId" = completion.id
+        WHERE completion."userId" = ${userId} AND completion.period = goal."period"
+          AND COALESCE(completion."periodStartsAt", completion."startsOn"::timestamp) < goal.ends_at
+          AND COALESCE(completion."periodEndsAt", completion."startsOn" +
+            CASE WHEN completion.period = 'daily' THEN interval '1 day' ELSE interval '7 days' END
+          ) > goal.starts_at
+      ) AS "bonusAlreadyEarned"
     FROM active_goals AS goal
     JOIN "ProgressEvent" AS event ON event."userId" = ${userId}
       AND event.kind = ${kind}::"ProgressKind"
-      AND event.day >= goal.starts_on
-      AND event.day < goal.starts_on + CASE WHEN goal."period" = 'daily' THEN 1 ELSE 7 END
+      AND event."createdAt" >= goal.starts_at
+      AND event."createdAt" < goal.ends_at
       AND event."createdAt" >= goal."activeFrom"
     WHERE NOT EXISTS (
       SELECT 1 FROM "GoalCompletion" AS prior
       WHERE prior."userId" = ${userId} AND prior."period" = goal."period"
-        AND prior."metric" = goal."metric" AND prior."startsOn" = goal.starts_on
+        AND prior."metric" = goal."metric"
+        AND (
+          prior."startsOn" = goal.starts_on
+          OR (
+            COALESCE(prior."periodStartsAt", prior."startsOn"::timestamp) < goal.ends_at
+            AND COALESCE(prior."periodEndsAt", prior."startsOn" +
+              CASE WHEN prior."period" = 'daily' THEN interval '1 day' ELSE interval '7 days' END
+            ) > goal.starts_at
+          )
+        )
     )
-    GROUP BY goal."period", goal."metric", goal."target", goal.starts_on
+    GROUP BY goal."period", goal."metric", goal."target", goal.starts_on, goal.starts_at, goal.ends_at
     HAVING CASE WHEN goal."metric" = 'studyMinutes' THEN (SUM(event.units) / 60)::int
         ELSE COUNT(*)::int END >= goal."target"
     ORDER BY goal."period", goal."metric"
   `;
   if (completedGoals.length) {
     const completions = await tx.goalCompletion.createManyAndReturn({
-      data: completedGoals.map((goal) => ({ ...goal, userId, createdAt: now })),
-      select: { id: true, period: true, metric: true, startsOn: true },
+      data: completedGoals.map(({ bonusAlreadyEarned: _awarded, ...goal }) => {
+        const window = goal.period === 'daily' ? daily : weekly;
+        return {
+          ...goal,
+          userId,
+          createdAt: now,
+          periodStartsAt: window.start,
+          periodEndsAt: window.end,
+        };
+      }),
+      select: { id: true, period: true, startsOn: true },
     });
-    const awards = completedGoals.map(({ period, metric, startsOn }) => ({
-      userId,
-      kind: 'goal' as const,
-      key: `${period}:${dayKey(startsOn)}`,
-      sourceId: completions.find((item) => item.period === period && item.metric === metric)!.id,
-      xp: period === 'daily' ? 25 : 75,
-      day,
-      createdAt: now,
-    }));
-    await tx.progressEvent.createMany({ data: awards, skipDuplicates: true });
+    // Metrics share a single bonus per period, including after a time-zone change.
+    const periods = new Set(
+      completedGoals.filter((goal) => !goal.bonusAlreadyEarned).map((goal) => goal.period),
+    );
+    if (periods.size) {
+      await tx.progressEvent.createMany({
+        data: Array.from(periods, (period) => ({
+          userId,
+          kind: 'goal' as const,
+          key: `${period}:${(period === 'daily' ? daily : weekly).key}`,
+          sourceId: completions.find((item) => item.period === period)!.id,
+          xp: period === 'daily' ? 25 : 75,
+          day,
+          createdAt: now,
+        })),
+        skipDuplicates: true,
+      });
+    }
   }
 
-  const { achievements } = await readBadges(tx, userId, now);
+  const { achievements } = await readBadges(tx, userId, now, zone);
   const newlyUnlocked = achievements.filter(
     (badge) => !badge.unlockedAt && badge.progress >= badge.target,
   );

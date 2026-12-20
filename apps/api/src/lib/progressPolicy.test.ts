@@ -45,3 +45,20 @@ it('uses the configured calendar day at Indian New Year and across daylight savi
   const fall = analyticsWindow('today', new Date('2026-11-01T16:00:00Z'), 'America/New_York');
   expect(+fall.end - +fall.start!).toBe(25 * 60 * 60_000);
 });
+
+it('uses Monday locally and keeps calendar boundaries across daylight saving', async () => {
+  const { progressWindow } = await import('./progressCalendar.js');
+  const sunday = progressWindow('weekly', new Date('2027-01-03T18:29:00Z'), 'Asia/Kolkata');
+  const monday = progressWindow('weekly', new Date('2027-01-03T18:30:00Z'), 'Asia/Kolkata');
+  expect(sunday.key).toBe('2026-12-28');
+  expect(monday.key).toBe('2027-01-04');
+  expect(sunday.end).toEqual(monday.start);
+  expect(progressWindow('daily', new Date('2027-02-28T18:30:00Z'), 'Asia/Kolkata').key).toBe(
+    '2027-03-01',
+  );
+  expect(progressWindow('daily', new Date('2026-12-31T18:30:00Z'), 'UTC').key).toBe('2026-12-31');
+  const spring = progressWindow('daily', new Date('2026-03-08T16:00:00Z'), 'America/New_York');
+  const fall = progressWindow('daily', new Date('2026-11-01T16:00:00Z'), 'America/New_York');
+  expect(+spring.end - +spring.start).toBe(23 * 3_600_000);
+  expect(+fall.end - +fall.start).toBe(25 * 3_600_000);
+});
