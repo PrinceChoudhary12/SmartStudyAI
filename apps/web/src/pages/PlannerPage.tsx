@@ -1,3 +1,4 @@
+import { feedback } from '../lib/feedback';
 import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -94,6 +95,7 @@ export function PlannerPage() {
       if (!response.ok || !payload.success || !payload.data)
         throw new Error(payload.message ?? 'Task could not be saved.');
       setTasks((current) => [payload.data!, ...current]);
+      feedback('success', 'Task created.');
       setTitle('');
       setDescription('');
       setSubjectId('');
@@ -118,6 +120,7 @@ export function PlannerPage() {
       return;
     }
     setTasks((current) => current.map((item) => (item.id === task.id ? payload.data! : item)));
+    feedback('success', payload.data.completedAt ? 'Task completed.' : 'Task reopened.');
   };
 
   const deleteTask = async (taskId: string) => {
@@ -130,6 +133,7 @@ export function PlannerPage() {
       return;
     }
     setTasks((current) => current.filter((task) => task.id !== taskId));
+    feedback('success', 'Task deleted.');
   };
 
   return (

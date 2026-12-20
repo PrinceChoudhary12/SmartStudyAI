@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
 
-const preview = 'http://127.0.0.1:55470';
+const preview = `http://127.0.0.1:${process.env.PWA_PREVIEW_PORT ?? '55470'}`;
 
 test('built PWA serves a private-data-free offline shell and reconnects', async ({
   page,

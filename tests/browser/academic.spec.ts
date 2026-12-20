@@ -1,8 +1,9 @@
+import process from 'node:process';
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-const preview = 'http://127.0.0.1:55470';
+const preview = `http://127.0.0.1:${process.env.PWA_PREVIEW_PORT ?? '55470'}`;
 const password = 'synthetic-calendar-password';
 
 test('calendar and exam screens save extra reminders and show events on a mobile layout', async ({
@@ -30,13 +31,20 @@ test('calendar and exam screens save extra reminders and show events on a mobile
       ).status(),
     ).toBe(200);
     await page.goto(`${preview}/calendar?new=exam`);
+    const today = await page.evaluate(() =>
+      new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(new Date()),
+    );
+    await expect(page.getByRole('heading', { name: today, exact: true })).toBeVisible();
     await page.getByLabel('Event name').fill('Networks final');
+    await page.getByText('Optional event details', { exact: true }).click();
     await page.getByLabel('Exam type').fill('Written');
     const start = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 16);
     await page.getByLabel('Start date and time').fill(start);
     await page.getByLabel('Location', { exact: true }).fill('Room 7');
     await page.getByLabel('New topic').fill('Routing protocols');
     await page.getByRole('button', { name: 'Add topic' }).click();
+    await page.getByLabel('Reminder preset').selectOption('d1');
+    await page.getByRole('button', { name: 'Add reminder' }).click();
     await page.getByLabel('Reminder preset').selectOption('m60');
     await page.getByRole('button', { name: 'Add reminder' }).click();
     await page.getByLabel('Reminder preset').selectOption('custom');
@@ -46,6 +54,14 @@ test('calendar and exam screens save extra reminders and show events on a mobile
     await page.getByRole('button', { name: 'Add reminder' }).click();
     await page.getByRole('button', { name: 'Save event' }).click();
     await expect(page.getByRole('heading', { name: 'Networks final' })).toBeVisible();
+    await expect(page.getByLabel('Action feedback').getByRole('status')).toHaveText(
+      'Exam scheduled.',
+    );
+    if (process.env.STUDORA_AUDIT_SCREENSHOTS) {
+      await page.screenshot({
+        path: process.env.STUDORA_AUDIT_SCREENSHOTS + '/mobile-exam-confirmation.png',
+      });
+    }
     const row = (
       await (await page.request.get(`${preview}/api/academic/events?onlyExams=true`)).json()
     ).data[0];
@@ -74,6 +90,7 @@ test('calendar and exam screens save extra reminders and show events on a mobile
     ).toEqual([]);
     await page.goto(`${preview}/notifications/settings`);
     await page.getByLabel('Time zone', { exact: true }).fill('Asia/Kolkata');
+    await page.getByLabel('Use quiet hours').check();
     await page.getByLabel('Quiet hours start').fill('22:00');
     await page.getByLabel('Quiet hours end').fill('07:00');
     await page.getByRole('button', { name: 'Save notification preferences' }).click();
@@ -82,6 +99,34 @@ test('calendar and exam screens save extra reminders and show events on a mobile
     await expect(page.getByLabel('Time zone', { exact: true })).toHaveValue('Asia/Kolkata');
     await page.goto(`${preview}/notifications`);
     await expect(page.getByText('Networks final', { exact: true })).toHaveCount(3);
+    await page.goto(`${preview}/notes`);
+    await page.getByRole('button', { name: 'New note' }).click();
+    await page.getByLabel('Note title').fill('Synthetic revision note');
+    await page.getByLabel('Note', { exact: true }).fill('First draft.');
+    await page.getByRole('button', { name: 'Save note' }).click();
+    await expect(page.getByLabel('Action feedback').getByRole('status')).toHaveText('Note saved.');
+    await page.getByRole('button', { name: 'Edit note' }).click();
+    await page.getByLabel('Note', { exact: true }).fill('Updated revision notes.');
+    await page.getByRole('button', { name: 'Save note' }).click();
+    await expect(page.getByLabel('Action feedback').getByRole('status')).toHaveText(
+      'Changes saved.',
+    );
+    await page.reload();
+    await expect(page.getByText('Updated revision notes.')).toBeVisible();
+    await page.goto(`${preview}/study`);
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Finish session' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Finish session' }).click();
+    await expect(page.getByLabel('Action feedback').getByRole('status')).toHaveText(
+      'Study session saved.',
+    );
+    const history = await page.request.get(`${preview}/api/study-sessions`);
+    expect(
+      (await history.json()).data.filter((row: { completed: boolean }) => row.completed),
+    ).toHaveLength(1);
   } finally {
     expect(
       (

@@ -1,3 +1,4 @@
+import { feedback } from '../lib/feedback';
 import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 
@@ -60,6 +61,7 @@ export function SubjectsPage() {
       if (!response.ok || !payload.success || !payload.data)
         throw new Error(payload.message ?? 'Subject could not be created.');
       setSubjects((current) => [payload.data!, ...current]);
+      feedback('success', 'Subject added.');
       setSubjectName('');
       setDescription('');
     } catch (requestError) {
@@ -120,6 +122,7 @@ export function SubjectsPage() {
         [subjectId]: [...(current[subjectId] ?? []), payload.data!],
       }));
       setChapterTitle('');
+      feedback('success', 'Chapter added.');
     } catch (requestError) {
       setError(
         requestError instanceof Error ? requestError.message : 'Chapter could not be created.',
@@ -140,6 +143,7 @@ export function SubjectsPage() {
       return;
     }
     setSubjects((current) => current.filter((item) => item.id !== subject.id));
+    feedback('success', 'Subject deleted.');
   };
 
   return (

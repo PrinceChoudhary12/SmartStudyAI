@@ -1,3 +1,4 @@
+import { feedback } from '../lib/feedback';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { academicKinds, academicLabels } from '@smartstudy-ai/shared';
@@ -209,6 +210,7 @@ function applicationKey(base64: string) {
 export function NotificationSettingsPage() {
   const [prefs, setPrefs] = useState<Preferences>();
   const [push, setPush] = useState<PushSettings>();
+  const [quietEnabled, setQuietEnabled] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -220,6 +222,7 @@ export function NotificationSettingsPage() {
     ])
       .then(([values, devices]) => {
         setPrefs(values);
+        setQuietEnabled(Boolean(values.quietStart && values.quietEnd));
         setPush(devices);
       })
       .catch((err) => setError(errorMessage(err)));
@@ -286,8 +289,8 @@ export function NotificationSettingsPage() {
             const values: Preferences = {
               timeZone: prefs.timeZone,
               preferredTime: prefs.preferredTime,
-              quietStart: prefs.quietStart || null,
-              quietEnd: prefs.quietEnd || null,
+              quietStart: quietEnabled ? prefs.quietStart || null : null,
+              quietEnd: quietEnabled ? prefs.quietEnd || null : null,
               defaultDays: prefs.defaultDays,
               disabledKinds: prefs.disabledKinds,
               enabled: prefs.enabled,
@@ -297,6 +300,7 @@ export function NotificationSettingsPage() {
             run(async () => {
               setPrefs(await academicRequest<Preferences>('/academic/preferences', 'PUT', values));
               setMessage('Preferences saved.');
+              feedback('success', 'Notification preferences saved.');
             });
           }}
         >
@@ -346,23 +350,41 @@ export function NotificationSettingsPage() {
                 onChange={(e) => setPrefs({ ...prefs, preferredTime: e.target.value })}
               />
             </label>
-            <label>
-              Quiet hours start
-              <input
-                type="time"
-                value={prefs.quietStart ?? ''}
-                onChange={(e) => setPrefs({ ...prefs, quietStart: e.target.value })}
-              />
-            </label>
-            <label>
-              Quiet hours end
-              <input
-                type="time"
-                value={prefs.quietEnd ?? ''}
-                onChange={(e) => setPrefs({ ...prefs, quietEnd: e.target.value })}
-              />
-            </label>
           </div>
+          <fieldset>
+            <legend>Quiet hours</legend>
+            <label>
+              <input
+                type="checkbox"
+                checked={quietEnabled}
+                onChange={(event) => setQuietEnabled(event.target.checked)}
+              />{' '}
+              Use quiet hours
+            </label>
+            {quietEnabled && (
+              <div className="academic-fields">
+                {' '}
+                <label>
+                  Quiet hours start
+                  <input
+                    type="time"
+                    required
+                    value={prefs.quietStart ?? ''}
+                    onChange={(e) => setPrefs({ ...prefs, quietStart: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Quiet hours end
+                  <input
+                    type="time"
+                    required
+                    value={prefs.quietEnd ?? ''}
+                    onChange={(e) => setPrefs({ ...prefs, quietEnd: e.target.value })}
+                  />
+                </label>
+              </div>
+            )}
+          </fieldset>
           <p id="academic-zone-help">
             Use a region name such as Asia/Kolkata, Europe/London, or UTC.
           </p>
@@ -375,46 +397,49 @@ export function NotificationSettingsPage() {
           >
             Use device time zone
           </button>
-          <fieldset>
-            <legend>Event categories</legend>
-            {academicKinds.map((kind) => (
-              <label key={kind}>
-                <input
-                  type="checkbox"
-                  checked={!prefs.disabledKinds.includes(kind)}
-                  onChange={(e) =>
-                    setPrefs({
-                      ...prefs,
-                      disabledKinds: e.target.checked
-                        ? prefs.disabledKinds.filter((value) => value !== kind)
-                        : [...prefs.disabledKinds, kind],
-                    })
-                  }
-                />{' '}
-                {academicLabels[kind]}
-              </label>
-            ))}
-          </fieldset>
-          <fieldset>
-            <legend>Default reminders for new events</legend>
-            {[30, 15, 7, 3, 2, 1, 0].map((days) => (
-              <label key={days}>
-                <input
-                  type="checkbox"
-                  checked={prefs.defaultDays.includes(days)}
-                  onChange={(e) =>
-                    setPrefs({
-                      ...prefs,
-                      defaultDays: e.target.checked
-                        ? [...prefs.defaultDays, days]
-                        : prefs.defaultDays.filter((value) => value !== days),
-                    })
-                  }
-                />{' '}
-                {days ? `${days} day${days === 1 ? '' : 's'} before` : 'Event day'}
-              </label>
-            ))}
-          </fieldset>
+          <details className="academic-disclosure">
+            <summary>Advanced reminder preferences</summary>
+            <fieldset>
+              <legend>Event categories</legend>
+              {academicKinds.map((kind) => (
+                <label key={kind}>
+                  <input
+                    type="checkbox"
+                    checked={!prefs.disabledKinds.includes(kind)}
+                    onChange={(e) =>
+                      setPrefs({
+                        ...prefs,
+                        disabledKinds: e.target.checked
+                          ? prefs.disabledKinds.filter((value) => value !== kind)
+                          : [...prefs.disabledKinds, kind],
+                      })
+                    }
+                  />{' '}
+                  {academicLabels[kind]}
+                </label>
+              ))}
+            </fieldset>
+            <fieldset>
+              <legend>Default reminders for new events</legend>
+              {[30, 15, 7, 3, 2, 1, 0].map((days) => (
+                <label key={days}>
+                  <input
+                    type="checkbox"
+                    checked={prefs.defaultDays.includes(days)}
+                    onChange={(e) =>
+                      setPrefs({
+                        ...prefs,
+                        defaultDays: e.target.checked
+                          ? [...prefs.defaultDays, days]
+                          : prefs.defaultDays.filter((value) => value !== days),
+                      })
+                    }
+                  />{' '}
+                  {days ? `${days} day${days === 1 ? '' : 's'} before` : 'Event day'}
+                </label>
+              ))}
+            </fieldset>
+          </details>
           <button className="btn btn-primary" disabled={busy}>
             Save notification preferences
           </button>
@@ -472,6 +497,7 @@ export function NotificationSettingsPage() {
                   }
                   await refresh();
                   setMessage('Device disconnected.');
+                  feedback('success', 'Device disconnected.');
                 })
               }
             >

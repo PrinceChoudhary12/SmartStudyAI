@@ -3,7 +3,11 @@ import type { AcademicKind, ReminderRule } from '@smartstudy-ai/shared';
 
 const api = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 export async function academicRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const res = await fetch(`${api}${path}`, {
+  const actualPath =
+    path === '/academic/preferences' && method === 'GET'
+      ? `${path}?timeZone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`
+      : path;
+  const res = await fetch(`${api}${actualPath}`, {
     method,
     credentials: 'include',
     ...(body === undefined
@@ -60,11 +64,18 @@ export type Inbox = { unread: number; upcoming: Notice[]; history: Notice[] };
 
 export const nowInZone = (zone: string) => dayInZone(new Date().toISOString(), zone);
 export const formattedWhen = (instant: string, zone: string) =>
-  new Intl.DateTimeFormat(undefined, {
-    timeZone: zone,
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(instant));
+  new Intl.DateTimeFormat(
+    zone === 'Asia/Kolkata' || zone === 'Asia/Calcutta' ? 'en-IN' : undefined,
+    {
+      timeZone: zone,
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    },
+  ).format(new Date(instant));
 export function countdown(instant: string, now: number) {
   const minutes = Math.max(0, Math.floor((Date.parse(instant) - now) / 60_000));
   return Date.parse(instant) <= now

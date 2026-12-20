@@ -28,6 +28,7 @@ import { FlashcardsPage } from '../pages/FlashcardsPage';
 import { BrainGymPage } from '../pages/BrainGymPage';
 import { MoodPage } from '../pages/MoodPage';
 import { SettingsPage } from '../pages/SettingsPage';
+import { NotesPage } from '../pages/NotesPage';
 import { StudyPage } from '../pages/StudyPage';
 import { OnboardingPage } from '../pages/OnboardingPage';
 import { clearOnboardingDraft } from '../lib/onboardingDraft';
@@ -92,6 +93,7 @@ const navItems: NavItem[] = [
     path: '/assistant',
     group: 'Learn',
   },
+  { id: 'notes', label: 'Notes', path: '/notes', group: 'Organize' },
   { id: 'calendar', label: 'Calendar', path: '/calendar', group: 'Organize' },
   {
     id: 'planner',
@@ -278,12 +280,13 @@ function ProtectedLayout({
             />
           }
         />
+        <Route path="/notes" element={<NotesPage />} />
         <Route path="/subjects" element={<SubjectsPage />} />
         <Route
           path="/profile"
           element={<ProfilePage user={user} onProfileUpdated={onProfileUpdated} />}
         />
-        <Route path="/study" element={<StudyPage />} />
+        <Route path="/study" element={<StudyPage key={user.id} userId={user.id} />} />
         <Route path="/calendar" element={<AcademicCalendarPage key="calendar" />} />
         <Route path="/exams" element={<AcademicCalendarPage key="exams" exams />} />
         <Route path="/notifications" element={<AcademicNotificationsPage />} />
