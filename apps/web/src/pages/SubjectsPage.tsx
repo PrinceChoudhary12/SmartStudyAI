@@ -133,17 +133,22 @@ export function SubjectsPage() {
   };
 
   const deleteSubject = async (subject: Subject) => {
-    if (!window.confirm(`Delete ${subject.name} and its chapters?`)) return;
-    const response = await fetch(`${API_BASE_URL}/subjects/${subject.id}`, {
-      method: 'DELETE',
-      credentials: 'include',
-    });
-    if (!response.ok) {
-      setError('Subject could not be deleted.');
-      return;
+    if (busy || !window.confirm(`Delete ${subject.name} and its chapters?`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/subjects/${subject.id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (!response.ok) throw new Error();
+      setSubjects((current) => current.filter((item) => item.id !== subject.id));
+      feedback('success', 'Subject deleted.');
+    } catch {
+      setError('Subject could not be deleted. Try again.');
+    } finally {
+      setBusy(false);
     }
-    setSubjects((current) => current.filter((item) => item.id !== subject.id));
-    feedback('success', 'Subject deleted.');
   };
 
   return (
@@ -225,6 +230,7 @@ export function SubjectsPage() {
                   <button
                     type="button"
                     className="text-action text-danger"
+                    disabled={busy}
                     onClick={() => void deleteSubject(subject)}
                   >
                     Delete

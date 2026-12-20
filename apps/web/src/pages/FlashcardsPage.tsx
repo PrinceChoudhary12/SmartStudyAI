@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
+import { feedback } from '../lib/feedback';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000/api';
 type Deck = {
@@ -70,9 +71,10 @@ export function FlashcardsPage() {
   }, []);
 
   const openDeck = async (deck: Deck) => {
+    if (saving) return;
     setError('');
     setMessage('');
-    setActiveDeck(deck);
+    setSaving(true);
     setCardIndex(0);
     setRevealed(false);
     try {
@@ -87,15 +89,19 @@ export function FlashcardsPage() {
       if (!response.ok || !payload.success)
         throw new Error(payload.message ?? 'Review queue could not be loaded.');
       setQueue(payload.data ?? []);
+      setActiveDeck(deck);
     } catch (requestError) {
       setError(
         requestError instanceof Error ? requestError.message : 'Review queue could not be loaded.',
       );
+    } finally {
+      setSaving(false);
     }
   };
 
   const createDeck = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving) return;
     setSaving(true);
     setError('');
     try {
@@ -110,8 +116,12 @@ export function FlashcardsPage() {
           cards: [{ front, back }],
         }),
       });
-      const payload = (await response.json()) as { success?: boolean; message?: string };
-      if (!response.ok || !payload.success)
+      const payload = (await response.json()) as {
+        success?: boolean;
+        message?: string;
+        data?: Deck & { cards: ReviewCard[] };
+      };
+      if (!response.ok || !payload.success || !payload.data)
         throw new Error(payload.message ?? 'Deck could not be created.');
       setTitle('');
       setDescription('');
@@ -119,7 +129,9 @@ export function FlashcardsPage() {
       setFront('');
       setBack('');
       setShowCreate(false);
-      await load();
+      const saved = { ...payload.data, cardCount: payload.data.cards.length };
+      setDecks((current) => [saved, ...current]);
+      feedback('success', 'Flashcard deck created.');
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Deck could not be created.');
     } finally {
@@ -129,7 +141,7 @@ export function FlashcardsPage() {
 
   const rateCard = async (rating: 'again' | 'hard' | 'good') => {
     const card = queue[cardIndex];
-    if (!card || !revealed) return;
+    if (!card || !revealed || saving) return;
     setSaving(true);
     setError('');
     try {
@@ -147,6 +159,7 @@ export function FlashcardsPage() {
           ? 'Review saved. Nice work.'
           : 'Review saved. This card will return sooner.',
       );
+      feedback('success', 'Flashcard review saved.');
       setCardIndex((current) => current + 1);
       setRevealed(false);
     } catch (requestError) {
@@ -157,16 +170,22 @@ export function FlashcardsPage() {
   };
 
   const deleteDeck = async (deck: Deck) => {
-    if (!window.confirm(`Delete “${deck.title}” and its cards?`)) return;
-    const response = await fetch(`${API_BASE_URL}/flashcard-decks/${deck.id}`, {
-      method: 'DELETE',
-      credentials: 'include',
-    });
-    if (!response.ok) {
-      setError('Deck could not be deleted.');
-      return;
+    if (saving || !window.confirm(`Delete “${deck.title}”?`)) return;
+    setSaving(true);
+    setError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/flashcard-decks/${deck.id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (!response.ok) throw new Error();
+      setDecks((current) => current.filter((item) => item.id !== deck.id));
+      feedback('success', 'Flashcard deck deleted.');
+    } catch {
+      setError('Flashcard deck could not be deleted. Try again.');
+    } finally {
+      setSaving(false);
     }
-    setDecks((current) => current.filter((item) => item.id !== deck.id));
   };
 
   if (activeDeck) {
@@ -408,6 +427,7 @@ export function FlashcardsPage() {
                 <button
                   type="button"
                   className="text-action text-danger"
+                  disabled={saving}
                   onClick={() => void deleteDeck(deck)}
                 >
                   Delete
