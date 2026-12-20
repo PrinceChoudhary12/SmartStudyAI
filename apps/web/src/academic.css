@@ -211,3 +211,7 @@
   margin-block: 0.5rem;
   font-weight: 500;
 }
+
+.academic-event-heading {
+  scroll-margin-top: max(8rem, calc(env(safe-area-inset-top) + 7rem));
+}

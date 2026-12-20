@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   academicKinds,
@@ -200,6 +200,7 @@ export function AcademicCalendarPage({ exams = false }: { exams?: boolean }) {
   const [selected, setSelected] = useState<AcademicEvent | null>(null);
   const [editing, setEditing] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const eventHeading = useRef<HTMLHeadingElement>(null);
   const eventLink = query.get('event');
   const creating = query.get('new') === 'exam' || query.get('new') === 'event';
 
@@ -275,6 +276,13 @@ export function AcademicCalendarPage({ exams = false }: { exams?: boolean }) {
       active = false;
     };
   }, [eventLink]);
+
+  const selectedId = selected?.id;
+  useEffect(() => {
+    if (!selectedId || editing || creating || !eventHeading.current) return;
+    eventHeading.current.focus({ preventScroll: true });
+    eventHeading.current.scrollIntoView({ block: 'start' });
+  }, [selectedId, editing, creating]);
 
   if (!prefs)
     return (
@@ -425,7 +433,9 @@ export function AcademicCalendarPage({ exams = false }: { exams?: boolean }) {
       )}
       {selected && !editing && !creating && (
         <article className="academic-panel" aria-label="Selected event">
-          <h3>{selected.title}</h3>
+          <h3 className="academic-event-heading" ref={eventHeading} tabIndex={-1}>
+            {selected.title}
+          </h3>
           <p>
             {formattedWhen(selected.startsAt, zone)}
             {selected.endsAt && ` – ${formattedWhen(selected.endsAt, zone)}`}
