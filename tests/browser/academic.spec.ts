@@ -104,11 +104,11 @@ test('calendar and exam screens save extra reminders and show events on a mobile
     await page.goto(`${preview}/notes`);
     await page.getByRole('button', { name: 'New note' }).click();
     await page.getByLabel('Note title').fill('Synthetic revision note');
-    await page.getByLabel('Note', { exact: true }).fill('First draft.');
+    await page.getByRole('textbox', { name: 'Note', exact: true }).fill('First draft.');
     await page.getByRole('button', { name: 'Save note' }).click();
     await expect(page.getByLabel('Action feedback').getByRole('status')).toHaveText('Note saved.');
     await page.getByRole('button', { name: 'Edit note' }).click();
-    await page.getByLabel('Note', { exact: true }).fill('Updated revision notes.');
+    await page.getByRole('textbox', { name: 'Note', exact: true }).fill('Updated revision notes.');
     await page.getByRole('button', { name: 'Save note' }).click();
     await expect(page.getByLabel('Action feedback').getByRole('status')).toHaveText(
       'Changes saved.',
