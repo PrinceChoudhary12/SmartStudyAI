@@ -1212,6 +1212,9 @@ describe('V7 progress', () => {
 
   it('keeps analytics and pagination private and preserves historical data without awarding XP', async () => {
     const owner = await account('analytics');
+    await prisma.notificationPreferences.create({
+      data: { userId: owner.id, timeZone: 'Asia/Kolkata' },
+    });
     const visitor = await account('visitor');
     const subject = await prisma.subject.create({ data: { userId: owner.id, name: 'Calculus' } });
     await prisma.studySession.create({
@@ -1221,7 +1224,8 @@ describe('V7 progress', () => {
         durationSeconds: 900,
         sessionType: 'focus',
         completed: true,
-        createdAt: new Date('2025-12-01T00:00:00Z'),
+        createdAt: new Date('2025-11-30T18:00:00Z'),
+        endedAt: new Date('2025-11-30T18:45:00Z'),
       },
     });
     const task = await prisma.plannerTask.create({
@@ -1249,6 +1253,9 @@ describe('V7 progress', () => {
     expect(all.status).toBe(200);
     expect(all.body.data.aggregates).toContainEqual(
       expect.objectContaining({ metric: 'total', label: 'study', total: 900 }),
+    );
+    expect(all.body.data.aggregates).toContainEqual(
+      expect.objectContaining({ metric: 'trend', label: 'study', key: '2025-12-01' }),
     );
     const today = await request(app)
       .get('/api/progress/analytics?range=today')
@@ -2657,7 +2664,14 @@ describe('Academic reminders and scheduling', () => {
       const response = await request(app).post(path).set('Authorization', `Bearer ${secret}`);
       expect(response.status).toBe(200);
       expect(response.body.success).toBe(true);
-      expect(response.body.data).toMatchObject({ claimed: 1, delivered: 1, failed: 0 });
+      expect(response.body.data).toMatchObject({
+        claimed: 1,
+        delivered: 1,
+        failed: 0,
+        pushDisabled: 1,
+        pushAttempted: 0,
+        pushAccepted: 0,
+      });
       expect(response.text).not.toContain('Private Confidential Exam Title');
       expect(response.text).not.toContain(secret);
       expect(response.text).not.toContain(owner.email);
@@ -2726,7 +2740,15 @@ describe('Academic reminders and scheduling', () => {
         return 'accepted';
       });
       const firstRun = await dispatchAcademicReminders(at, sender);
-      expect(firstRun).toMatchObject({ claimed: 1, expired: 1, retry: 1, failed: 0 });
+      expect(firstRun).toMatchObject({
+        claimed: 1,
+        expired: 1,
+        retry: 1,
+        failed: 0,
+        pushAttempted: 2,
+        pushAccepted: 1,
+        pushTemporaryFailure: 1,
+      });
       expect(
         (await prisma.academicReminder.findUniqueOrThrow({ where: { id: stuckPending.id } })).state,
       ).toBe('expired');

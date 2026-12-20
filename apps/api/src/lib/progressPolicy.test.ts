@@ -33,3 +33,15 @@ describe('UTC progress calendar', () => {
     );
   });
 });
+
+it('uses the configured calendar day at Indian New Year and across daylight saving', () => {
+  expect(analyticsWindow('today', new Date('2026-12-31T18:45:00Z'), 'Asia/Kolkata')).toEqual({
+    start: new Date('2026-12-31T18:30:00Z'),
+    end: new Date('2027-01-01T18:30:00Z'),
+    bucket: 'day',
+  });
+  const spring = analyticsWindow('today', new Date('2026-03-08T16:00:00Z'), 'America/New_York');
+  expect(+spring.end - +spring.start!).toBe(23 * 60 * 60_000);
+  const fall = analyticsWindow('today', new Date('2026-11-01T16:00:00Z'), 'America/New_York');
+  expect(+fall.end - +fall.start!).toBe(25 * 60 * 60_000);
+});

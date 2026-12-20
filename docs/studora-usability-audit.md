@@ -25,3 +25,11 @@ The audit started from the existing redesign at `240a34e` and continues in PR #1
 ## Physical acceptance
 
 Use a synthetic account on an installed iPhone web app. Select Asia/Kolkata, schedule an event with a future reminder, confirm its local preview and inbox timestamp, then close the app and keep the MacBook offline. Allow for the scheduler's 15-minute cadence and a cold start. Record actual device receipt and compare it with sanitized scheduler events. A provider acknowledgement alone does not verify device receipt. Keep PR #13 separate from any production hotfix.
+
+## Follow-up verification
+
+- The Settings page has six collapsed sections. The academic notification form reveals the daily reminder time and quiet-hour controls only when enabled. Theme preference is device-local.
+- Analytics now buckets absolute timestamps in the configured IANA time zone. Sessions use completion time when available. Accounts without a saved zone retain the UTC default. Goal periods, streaks and XP caps still use the existing UTC reward ledger and require a separate consistency change.
+- Calendar Today resolves the current date when clicked, including after a window has remained open across midnight. The reported October view on the physical iPhone remains unreproduced.
+- A dispatcher result of `delivered` means a reminder entered notification history. It can occur with push disabled, no devices, or no eligible subscriptions. Push attempts are tied to subscriptions, so a provider response of `gone` can also remove the attempt row through device deletion. The earlier production evidence does not establish which path occurred. Anonymous counters now separate attempts, provider acceptance, temporary failures, and ineligibility. Provider acceptance alone cannot establish phone receipt.
+- For the next approved physical test, schedule a synthetic reminder at least one scheduler interval ahead, verify the registered Home Screen app is connected and outside quiet hours, then close the app and take the MacBook offline. Record the scheduled time, actual receipt or absence, and whether tapping the notification opens Studora. Correlate the result with the dispatch and push counters without sharing event details, credentials or subscription identifiers.
